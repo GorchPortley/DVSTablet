@@ -1,0 +1,139 @@
+// TurnTablet - a single deck.
+//
+// Turns a timecode position/pitch into audio. The tracking behaviour
+// (target position, sync pitch, skip threshold) follows xwax's player.c,
+// which is GPL-3; this file is therefore GPL-3 too.
+
+#pragma once
+
+#include <atomic>
+#include <cstdint>
+
+#include "timecode.h"
+#include "track.h"
+
+namespace tt {
+
+enum class DeckMode {
+    Absolute,  // needle position maps to track position - full needle drop
+    Relative,  // only speed is taken from the record; needle drops ignored
+    Internal,  // ignore the record entirely and play at the pitch fader
+};
+
+// Lightweight snapshot for the UI. Copied out under no lock; fields are
+// individually atomic-ish (doubles written by the audio thread, read by
+// the UI). Tearing is harmless for a display.
+struct DeckState {
+    double trackPosition = 0.0;  // seconds into the track
+    double recordPosition = 0.0; // seconds into the control record
+    double pitch = 0.0;          // 1.0 == nominal speed
+    double duration = 0.0;
+    double signalDb = -96.0;
+    double bpm = 0.0;
+    bool locked = false;         // timecode decoded and trusted
+    bool loaded = false;
+    bool loopEnabled = false;
+    double loopIn = 0.0;
+    double loopOut = 0.0;
+    int mode = 0;
+};
+
+class Player {
+public:
+    static constexpr int kNumCues = 8;
+
+    void init(unsigned sampleRate);
+
+    // The timecoder feeding this deck. May be null for internal playback.
+    void setTimecoder(Timecoder* tc) { timecoder_ = tc; }
+
+    // Track ownership stays with the caller (the engine). Swapping is
+    // done under a spinlock the audio thread only ever tries to take.
+    void setTrack(Track* t);
+
+    // Renders `frames` interleaved stereo float samples, replacing the
+    // contents of `out`. Realtime-safe: never allocates, never blocks.
+    void collect(float* out, unsigned frames);
+
+    void setMode(DeckMode m) { mode_ = m; }
+    DeckMode mode() const { return mode_; }
+
+    // Pitch fader used in Internal mode, as a ratio (1.0 == nominal).
+    void setInternalPitch(double p) { internalPitch_ = p; }
+
+    // Re-map so that the current point on the record plays `trackSeconds`.
+    void cueTo(double trackSeconds);
+    // Make the current point on the record the start of the track.
+    void recue() { cueTo(0.0); }
+
+    void setCuePoint(int index, double trackSeconds);
+    void clearCuePoint(int index);
+    double cuePoint(int index) const;
+    void jumpToCue(int index);
+
+    void setLoop(double inSeconds, double outSeconds);
+    void setLoopEnabled(bool on) { loopEnabled_ = on; }
+    void clearLoop();
+    // Sets a loop of `beats` starting at the current position.
+    void autoLoop(double beats);
+
+    // Jumps `beats` along the track, snapped to the grid, carrying any
+    // active loop with it.
+    //
+    // Only meaningful in Relative and Internal modes: in Absolute the
+    // offset is re-derived from the timecode every block, so a jump would
+    // be undone before it was heard. Returns false when it did nothing.
+    bool beatJump(double beats);
+
+    void setBeatGrid(double bpm, double firstBeatSeconds);
+    double bpm() const { return bpm_; }
+
+    double trackPosition() const { return position_ - offset_; }
+    DeckState snapshot() const;
+
+private:
+    void syncToTimecode();
+    void retarget();
+    // Renders one contiguous run with no loop boundary inside it.
+    void renderChunk(float* out, unsigned frames, double step, double startVol,
+                     double endVol);
+
+    // Tracking constants, from xwax.
+    static constexpr double kSyncTime = 0.5;      // seconds to pull back into sync
+    static constexpr double kSyncPitch = 0.05;    // don't correct below this speed
+    static constexpr double kSyncRc = 0.05;       // decay to 1.0 with no timecode
+    static constexpr double kSkipThreshold = 0.125; // seconds; beyond this, jump
+    static constexpr double kVolumeRamp = 7.0 / 8.0;
+
+    Timecoder* timecoder_ = nullptr;
+    Track* track_ = nullptr;
+    std::atomic_flag lock_ = ATOMIC_FLAG_INIT;
+
+    double sampleDt_ = 1.0 / 48000.0;
+
+    // position_ is where the needle is on the *record*; the track is
+    // played from (position_ - offset_).
+    double position_ = 0.0;
+    double offset_ = 0.0;
+    double pitch_ = 0.0;
+    double syncPitch_ = 1.0;
+    double targetPosition_ = 0.0;
+    bool haveTarget_ = false;
+    double lastDifference_ = 0.0;
+
+    double volume_ = 0.0;
+    double internalPitch_ = 1.0;
+    DeckMode mode_ = DeckMode::Absolute;
+    bool timecodeDisconnected_ = false;
+
+    double cues_[kNumCues] = {-1, -1, -1, -1, -1, -1, -1, -1};
+
+    bool loopEnabled_ = false;
+    double loopIn_ = 0.0;
+    double loopOut_ = 0.0;
+
+    double bpm_ = 0.0;
+    double firstBeat_ = 0.0;
+};
+
+}  // namespace tt

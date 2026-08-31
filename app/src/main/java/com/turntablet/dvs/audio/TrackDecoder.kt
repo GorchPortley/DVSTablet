@@ -1,0 +1,265 @@
+package com.turntablet.dvs.audio
+
+import android.content.Context
+import android.media.AudioFormat
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.net.Uri
+import android.util.Log
+import java.io.File
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
+import kotlin.math.min
+
+/** What a decode produced. [rate] is the file's own sample rate; the engine resamples on playback. */
+data class DecodedPcm(val file: File, val rate: Int, val frames: Long)
+
+/**
+ * Decodes compressed audio into flat interleaved stereo 16-bit PCM.
+ *
+ * The engine mmaps the result, so a needle drop is a page fault rather
+ * than a seek-and-decode. That costs disk (about 10 MB per minute), which
+ * [PcmCache] bounds with an LRU.
+ */
+object TrackDecoder {
+    private const val TAG = "TurnTablet"
+
+    /**
+     * @param onProgress called with 0..1 occasionally; decoding a long
+     *   track takes a few seconds so the UI needs something to show.
+     */
+    fun decode(
+        context: Context,
+        uri: Uri,
+        dest: File,
+        onProgress: ((Float) -> Unit)? = null,
+    ): DecodedPcm? {
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, uri, null)
+        } catch (e: Exception) {
+            Log.e(TAG, "extractor failed for $uri", e)
+            extractor.release()
+            return null
+        }
+
+        var trackIndex = -1
+        var format: MediaFormat? = null
+        for (i in 0 until extractor.trackCount) {
+            val f = extractor.getTrackFormat(i)
+            if (f.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                trackIndex = i
+                format = f
+                break
+            }
+        }
+        if (trackIndex < 0 || format == null) {
+            extractor.release()
+            return null
+        }
+
+        extractor.selectTrack(trackIndex)
+        val mime = format.getString(MediaFormat.KEY_MIME)!!
+        val srcRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+        val srcChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+        val durationUs = runCatching { format.getLong(MediaFormat.KEY_DURATION) }.getOrDefault(0L)
+
+        val codec = runCatching { MediaCodec.createDecoderByType(mime) }.getOrNull()
+        if (codec == null) {
+            extractor.release()
+            return null
+        }
+
+        var frames = 0L
+        try {
+            codec.configure(format, null, null, 0)
+            codec.start()
+
+            dest.parentFile?.mkdirs()
+            FileOutputStream(dest).use { fos ->
+                val out = fos.channel
+                val info = MediaCodec.BufferInfo()
+                var sawInputEnd = false
+                var sawOutputEnd = false
+                // Reused so a long decode does not churn the heap.
+                var stage = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.LITTLE_ENDIAN)
+                var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
+                var outChannels = srcChannels
+
+                while (!sawOutputEnd) {
+                    if (!sawInputEnd) {
+                        val inIndex = codec.dequeueInputBuffer(10_000)
+                        if (inIndex >= 0) {
+                            val buf = codec.getInputBuffer(inIndex)!!
+                            val size = extractor.readSampleData(buf, 0)
+                            if (size < 0) {
+                                codec.queueInputBuffer(
+                                    inIndex, 0, 0, 0,
+                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                                )
+                                sawInputEnd = true
+                            } else {
+                                codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+
+                    val outIndex = codec.dequeueOutputBuffer(info, 10_000)
+                    when {
+                        outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            val of = codec.outputFormat
+                            outChannels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                            pcmEncoding = runCatching {
+                                of.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                            }.getOrDefault(AudioFormat.ENCODING_PCM_16BIT)
+                        }
+
+                        outIndex >= 0 -> {
+                            val buf = codec.getOutputBuffer(outIndex)
+                            if (buf != null && info.size > 0) {
+                                buf.position(info.offset)
+                                buf.limit(info.offset + info.size)
+
+                                val needed = estimateStereoBytes(info.size, outChannels, pcmEncoding)
+                                if (stage.capacity() < needed) {
+                                    stage = ByteBuffer.allocateDirect(needed)
+                                        .order(ByteOrder.LITTLE_ENDIAN)
+                                }
+                                stage.clear()
+                                val written =
+                                    toStereo16(buf, outChannels, pcmEncoding, stage)
+                                stage.flip()
+                                while (stage.hasRemaining()) out.write(stage)
+                                frames += written
+                            }
+                            codec.releaseOutputBuffer(outIndex, false)
+                            if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) {
+                                sawOutputEnd = true
+                            }
+
+                            if (durationUs > 0 && onProgress != null) {
+                                onProgress(
+                                    min(1f, (info.presentationTimeUs.toFloat() / durationUs)),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "decode failed for $uri", e)
+            runCatching { dest.delete() }
+            return null
+        } finally {
+            runCatching { codec.stop() }
+            codec.release()
+            extractor.release()
+        }
+
+        onProgress?.invoke(1f)
+        return DecodedPcm(dest, srcRate, frames)
+    }
+
+    private fun estimateStereoBytes(srcBytes: Int, channels: Int, encoding: Int): Int {
+        val bytesPerSample = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
+        val srcFrames = srcBytes / (bytesPerSample * channels.coerceAtLeast(1))
+        return (srcFrames * 4).coerceAtLeast(1 shl 12)
+    }
+
+    /** Downmixes/expands to stereo and converts to 16-bit. Returns frames written. */
+    private fun toStereo16(
+        src: ByteBuffer,
+        channels: Int,
+        encoding: Int,
+        dst: ByteBuffer,
+    ): Long {
+        src.order(ByteOrder.LITTLE_ENDIAN)
+        val ch = channels.coerceAtLeast(1)
+        var frames = 0L
+
+        if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
+            val fb = src.asFloatBuffer()
+            val total = fb.remaining() / ch
+            for (i in 0 until total) {
+                var l: Float
+                var r: Float
+                if (ch == 1) {
+                    l = fb.get(); r = l
+                } else {
+                    l = fb.get(); r = fb.get()
+                    // Ignore any further channels rather than folding them
+                    // in: DJ material is stereo and this keeps levels sane.
+                    for (c in 2 until ch) fb.get()
+                }
+                dst.putShort(clamp16(l * 32767f))
+                dst.putShort(clamp16(r * 32767f))
+                frames++
+            }
+        } else {
+            val sb = src.asShortBuffer()
+            val total = sb.remaining() / ch
+            for (i in 0 until total) {
+                var l: Short
+                var r: Short
+                if (ch == 1) {
+                    l = sb.get(); r = l
+                } else {
+                    l = sb.get(); r = sb.get()
+                    for (c in 2 until ch) sb.get()
+                }
+                dst.putShort(l)
+                dst.putShort(r)
+                frames++
+            }
+        }
+        return frames
+    }
+
+    private fun clamp16(v: Float): Short {
+        val i = v.toInt()
+        return when {
+            i > Short.MAX_VALUE -> Short.MAX_VALUE
+            i < Short.MIN_VALUE -> Short.MIN_VALUE
+            else -> i.toShort()
+        }
+    }
+}
+
+/**
+ * Bounded on-disk cache of decoded PCM, evicted least-recently-used.
+ *
+ * Decoding is fast but not instant, so the browser prefetches the
+ * highlighted track; by the time it is dropped on a deck it is usually
+ * already here.
+ */
+class PcmCache(context: Context, private val maxBytes: Long = 8L * 1024 * 1024 * 1024) {
+    private val dir = File(context.externalCacheDir ?: context.cacheDir, "pcm").apply { mkdirs() }
+
+    fun pcmFile(key: String) = File(dir, "$key.pcm")
+    fun waveformFile(key: String) = File(dir, "$key.wf")
+
+    fun has(key: String) = pcmFile(key).let { it.exists() && it.length() > 0 }
+
+    fun touch(key: String) {
+        pcmFile(key).setLastModified(System.currentTimeMillis())
+    }
+
+    /** Drops the oldest entries until the cache is under budget. */
+    fun trim(keepKey: String? = null) {
+        val files = dir.listFiles()?.filter { it.name.endsWith(".pcm") } ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= maxBytes) return
+
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (total <= maxBytes) break
+            val key = f.nameWithoutExtension
+            if (key == keepKey) continue
+            total -= f.length()
+            f.delete()
+        }
+    }
+}

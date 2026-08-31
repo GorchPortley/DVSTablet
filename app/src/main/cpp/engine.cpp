@@ -1,0 +1,206 @@
+#include "engine.h"
+
+#include <android/log.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TurnTablet", __VA_ARGS__)
+
+namespace tt {
+
+Engine::Engine() = default;
+
+Engine::~Engine() { stopDevice(); }
+
+void Engine::init(unsigned sampleRate, int numDecks) {
+    sampleRate_ = sampleRate;
+    numDecks_ = std::max(1, std::min(kMaxDecks, numDecks));
+
+    for (int i = 0; i < kMaxDecks; i++) {
+        decks_[i].init(sampleRate);
+        decks_[i].setTimecoder(&timecoders_[i]);
+        inputPair_[i] = i;
+        outputPair_[i] = i;
+    }
+
+    // Generous headroom so the audio thread never needs to resize.
+    deckIn_.assign(8192 * 2, 0.0f);
+    deckOut_.assign(8192 * 2, 0.0f);
+
+    setTimecodeFormat(formatName_, phono_);
+}
+
+bool Engine::setTimecodeFormat(const std::string& name, bool phono) {
+    const TimecodeDef* def = findTimecodeDef(name);
+    if (!def) return false;
+
+    lut_.build(def);
+    formatName_ = name;
+    phono_ = phono;
+
+    for (int i = 0; i < kMaxDecks; i++) {
+        timecoders_[i].init(def, &lut_, sampleRate_, phono);
+    }
+    LOGI("timecode format: %s (phono=%d)", def->desc, phono ? 1 : 0);
+    return true;
+}
+
+bool Engine::startDevice(std::unique_ptr<AudioDevice> dev) {
+    stopDevice();
+    if (!dev) return false;
+
+    // The device may have negotiated a different rate than we asked for.
+    if (dev->sampleRate() != sampleRate_) {
+        sampleRate_ = dev->sampleRate();
+        for (int i = 0; i < kMaxDecks; i++) decks_[i].init(sampleRate_);
+        setTimecodeFormat(formatName_, phono_);
+    }
+
+    device_ = std::move(dev);
+    if (!device_->start(this)) {
+        device_.reset();
+        return false;
+    }
+    return true;
+}
+
+void Engine::stopDevice() {
+    if (device_) {
+        device_->stop();
+        device_.reset();
+    }
+}
+
+bool Engine::loadTrack(int deck, const std::string& pcmPath, unsigned rate) {
+    const int d = clampDeck(deck);
+    auto t = std::make_unique<Track>();
+    if (!t->open(pcmPath, rate)) return false;
+
+    // Swap in the new track, then drop the old one. setTrack blocks only
+    // this thread; the audio thread try-locks and outputs silence briefly.
+    auto old = std::move(tracks_[d]);
+    tracks_[d] = std::move(t);
+    decks_[d].setTrack(tracks_[d].get());
+    return true;
+}
+
+void Engine::unloadTrack(int deck) {
+    const int d = clampDeck(deck);
+    decks_[d].setTrack(nullptr);
+    tracks_[d].reset();
+}
+
+void Engine::process(const float* in, unsigned inChannels, float* out, unsigned outChannels,
+                     unsigned frames) {
+    std::memset(out, 0, sizeof(float) * frames * outChannels);
+
+    if (frames * 2 > deckIn_.size()) return;  // should never happen
+
+    const unsigned inPairs = inChannels / 2;
+    const unsigned outPairs = outChannels / 2;
+
+    // Loopback capture, taken raw off the input before any processing.
+    if (in && capturePair_ >= 0 && !captureReady_.load(std::memory_order_relaxed)) {
+        const unsigned pair = static_cast<unsigned>(capturePair_);
+        if (pair < inPairs) {
+            for (unsigned f = 0; f < frames && captureFill_ + 2 <= capture_.size(); f++) {
+                capture_[captureFill_++] = in[f * inChannels + pair * 2];
+                capture_[captureFill_++] = in[f * inChannels + pair * 2 + 1];
+            }
+            if (captureFill_ + 2 > capture_.size()) {
+                captureReady_.store(true, std::memory_order_release);
+            }
+        }
+    }
+
+    for (int d = 0; d < numDecks_; d++) {
+        // Feed the timecoder from this deck's input pair, if there is one.
+        if (in && inPairs > 0) {
+            const unsigned pair = static_cast<unsigned>(inputPair_[d]);
+            if (pair < inPairs) {
+                const unsigned lo = inputSwap_[d] ? 1 : 0;
+                const unsigned hi = inputSwap_[d] ? 0 : 1;
+                const float g = inputGain_[d];
+                for (unsigned f = 0; f < frames; f++) {
+                    deckIn_[f * 2] = in[f * inChannels + pair * 2 + lo] * g;
+                    deckIn_[f * 2 + 1] = in[f * inChannels + pair * 2 + hi] * g;
+                }
+                timecoders_[d].submit(deckIn_.data(), frames);
+            }
+        }
+
+        decks_[d].collect(deckOut_.data(), frames);
+
+        const unsigned pair = static_cast<unsigned>(outputPair_[d]);
+        if (pair < outPairs) {
+            for (unsigned f = 0; f < frames; f++) {
+                out[f * outChannels + pair * 2] += deckOut_[f * 2];
+                out[f * outChannels + pair * 2 + 1] += deckOut_[f * 2 + 1];
+            }
+        }
+    }
+
+    // Diagnostic tone. Deliberately applied *after* the decks have been
+    // rendered, not instead of them: the whole point is to measure the
+    // output path while the engine is under its real workload, and
+    // skipping the decks would remove exactly the page-fault load that
+    // causes the problem being measured. The decks' audio is discarded,
+    // leaving a reference signal whose distortion is easy to quantify.
+    if (testTone_ && testToneHz_ > 0.0) {
+        const double step = 2.0 * M_PI * testToneHz_ / sampleRate_;
+        for (unsigned f = 0; f < frames; f++) {
+            const float v = static_cast<float>(0.25 * std::sin(testPhase_));
+            testPhase_ += step;
+            if (testPhase_ > 2.0 * M_PI) testPhase_ -= 2.0 * M_PI;
+            for (unsigned p = 0; p < outPairs; p++) {
+                out[f * outChannels + p * 2] = v;
+                out[f * outChannels + p * 2 + 1] = v;
+            }
+        }
+    } else if (testTone_) {
+        // Sample-index ramp. Every sample carries its own sequence number
+        // in the top 24 bits, so a capture of the loopback says exactly
+        // what happened to each one: dropped, repeated, reordered, or
+        // byte-shifted. A sine cannot distinguish those; this can.
+        //
+        // Left channel counts up, right counts the same value negated, so
+        // a channel swap is visible too.
+        for (unsigned f = 0; f < frames; f++) {
+            const uint32_t idx = rampCounter_ & 0x7fffff;  // 23 bits
+            const float v = static_cast<float>(idx) / 8388608.0f;  // 0 .. ~1
+            for (unsigned p = 0; p < outPairs; p++) {
+                out[f * outChannels + p * 2] = v;
+                out[f * outChannels + p * 2 + 1] = -v;
+            }
+            rampCounter_++;
+        }
+    }
+}
+
+void Engine::startCapture(int pair, double seconds) {
+    captureReady_.store(false);
+    capturePair_ = -1;
+    const size_t frames = static_cast<size_t>(seconds * sampleRate_);
+    capture_.assign(frames * 2, 0.0f);
+    captureFill_ = 0;
+    // Set the pair last: the audio thread checks it to decide whether to
+    // record, so the buffer must already be sized.
+    capturePair_ = pair;
+    LOGI("capture: pair %d, %zu frames", pair, frames);
+}
+
+bool Engine::writeCapture(const std::string& path) {
+    if (captureFill_ == 0) return false;
+    FILE* fp = fopen(path.c_str(), "wb");
+    if (!fp) return false;
+    const size_t n = fwrite(capture_.data(), sizeof(float), captureFill_, fp);
+    fclose(fp);
+    LOGI("capture: wrote %zu floats to %s", n, path.c_str());
+    capturePair_ = -1;
+    return n == captureFill_;
+}
+
+}  // namespace tt

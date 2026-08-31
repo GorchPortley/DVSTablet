@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Native Instruments, vendor 0x17cc (6092). Product ids are the
+         "caiaq" family the driver understands. -->
+    <usb-device vendor-id="6092" product-id="6520" />  <!-- 0x1978 Audio 8 DJ -->
+    <usb-device vendor-id="6092" product-id="2105" />  <!-- 0x0839 Audio 4 DJ -->
+    <usb-device vendor-id="6092" product-id="1052" />  <!-- 0x041c Audio 2 DJ -->
+    <usb-device vendor-id="6092" product-id="1053" />  <!-- 0x041d Traktor Audio 2 -->
+    <usb-device vendor-id="6092" product-id="6421" />  <!-- 0x1915 Session I/O -->
+    <usb-device vendor-id="6092" product-id="3469" />  <!-- 0x0d8d Guitar Rig Mobile -->
+    <usb-device vendor-id="6092" product-id="2069" />  <!-- 0x0815 Audio Kontrol 1 -->
+</resources>

@@ -1,0 +1,345 @@
+package com.turntablet.dvs.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.turntablet.dvs.DeckUi
+import com.turntablet.dvs.NativeEngine
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+fun formatTime(seconds: Double): String {
+    if (!seconds.isFinite()) return "--:--"
+    val neg = seconds < 0
+    val s = abs(seconds).toInt()
+    return "%s%d:%02d".format(if (neg) "-" else "", s / 60, s % 60)
+}
+
+@Composable
+private fun Pill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) accent.copy(alpha = 0.22f) else Palette.PanelHigh)
+            .border(
+                1.dp,
+                if (selected) accent else Palette.Border,
+                RoundedCornerShape(6.dp),
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) accent else if (enabled) Palette.Text else Palette.TextDim,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+fun DeckPanel(
+    deck: DeckUi,
+    onLoadRequested: () -> Unit,
+    onModeChange: (Int) -> Unit,
+    onCueTap: (Int) -> Unit,
+    onCueLongPress: (Int) -> Unit,
+    onAutoLoop: (Double) -> Unit,
+    onBeatJump: (Double) -> Unit,
+    onClearLoop: () -> Unit,
+    onRecue: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = Palette.deck(deck.index)
+    val remaining = (deck.duration - deck.position).coerceAtLeast(0.0)
+
+    Column(
+        modifier = modifier
+            .background(Palette.Panel)
+            .border(1.dp, Palette.Border)
+            .padding(10.dp),
+    ) {
+        // ---- title row ----
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "${deck.index + 1}",
+                    color = Color.Black,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Black,
+                )
+            }
+            Spacer(Modifier.width(8.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    deck.track?.title ?: "— empty —",
+                    color = Palette.Text,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    deck.track?.artist?.takeIf { it.isNotBlank() } ?: "load a track",
+                    color = Palette.TextDim,
+                    fontSize = 12.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Pill("LOAD", false, accent) { onLoadRequested() }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ---- readouts + scope ----
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    formatTime(deck.position),
+                    color = accent,
+                    fontSize = 30.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "-${formatTime(remaining)}",
+                    color = Palette.TextDim,
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.End, modifier = Modifier.weight(1f)) {
+                val effBpm = if (deck.bpm > 0) deck.bpm * abs(deck.pitch) else 0.0
+                Text(
+                    if (effBpm > 0) "%.1f".format(effBpm) else "--.-",
+                    color = Palette.Text,
+                    fontSize = 22.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text("BPM", color = Palette.TextDim, fontSize = 10.sp)
+                Spacer(Modifier.height(2.dp))
+                val pitchPct = (deck.pitch - 1.0) * 100.0
+                Text(
+                    if (deck.pitch != 0.0) "%+.1f%%".format(pitchPct) else "stopped",
+                    color = if (abs(pitchPct) < 0.05) Palette.TextDim else Palette.Warn,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+
+            Spacer(Modifier.width(8.dp))
+            TimecodeScope(
+                deck = deck,
+                accent = accent,
+                modifier = Modifier.size(76.dp).clip(RoundedCornerShape(6.dp)),
+            )
+        }
+
+        Spacer(Modifier.height(6.dp))
+
+        // ---- signal status ----
+        val statusText: String
+        val statusColor: Color
+        when {
+            deck.mode == NativeEngine.MODE_INTERNAL -> {
+                statusText = "INTERNAL"; statusColor = Palette.TextDim
+            }
+            deck.locked -> {
+                statusText = "TRACKING  %.0f dB".format(deck.signalDb); statusColor = Palette.Accent
+            }
+            deck.signalDb > -60 -> {
+                statusText = "SIGNAL, NO LOCK  %.0f dB".format(deck.signalDb)
+                statusColor = Palette.Warn
+            }
+            else -> {
+                statusText = "NO SIGNAL"; statusColor = Palette.Danger
+            }
+        }
+        Text(statusText, color = statusColor, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+
+        if (deck.loading) {
+            Spacer(Modifier.height(4.dp))
+            LinearProgressIndicator(
+                progress = { deck.loadProgress },
+                modifier = Modifier.fillMaxWidth().height(3.dp),
+                color = accent,
+                trackColor = Palette.PanelHigh,
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ---- vinyl mode ----
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pill("ABS", deck.mode == NativeEngine.MODE_ABSOLUTE, accent, Modifier.weight(1f)) {
+                onModeChange(NativeEngine.MODE_ABSOLUTE)
+            }
+            Pill("REL", deck.mode == NativeEngine.MODE_RELATIVE, accent, Modifier.weight(1f)) {
+                onModeChange(NativeEngine.MODE_RELATIVE)
+            }
+            Pill("INT", deck.mode == NativeEngine.MODE_INTERNAL, accent, Modifier.weight(1f)) {
+                onModeChange(NativeEngine.MODE_INTERNAL)
+            }
+            Pill("RECUE", false, accent, Modifier.weight(1f)) { onRecue() }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ---- hot cues ----
+        Text("CUES", color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (i in 0 until 4) {
+                CueButton(i, deck.cues.getOrElse(i) { -1.0 }, accent, Modifier.weight(1f),
+                    onCueTap, onCueLongPress)
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (i in 4 until 8) {
+                CueButton(i, deck.cues.getOrElse(i) { -1.0 }, accent, Modifier.weight(1f),
+                    onCueTap, onCueLongPress)
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ---- auto loop ----
+        Text("LOOP", color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(1.0, 2.0, 4.0, 8.0, 16.0).forEach { beats ->
+                Pill(
+                    if (beats < 1) "1/${(1 / beats).roundToInt()}" else beats.roundToInt().toString(),
+                    deck.loopEnabled &&
+                        deck.bpm > 0 &&
+                        abs((deck.loopOut - deck.loopIn) - beats * 60.0 / deck.bpm) < 0.02,
+                    accent,
+                    Modifier.weight(1f),
+                    enabled = deck.bpm > 0,
+                ) { onAutoLoop(beats) }
+            }
+            Pill("OFF", !deck.loopEnabled, accent, Modifier.weight(1f)) { onClearLoop() }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        // ---- beat jump ----
+        // Absolute mode ties the track to the record, so there is nothing to
+        // jump; the row greys out rather than disappearing so its absence is
+        // explained rather than mysterious.
+        val canJump = deck.bpm > 0 && deck.mode != 0
+        Text(
+            if (canJump) "JUMP" else "JUMP  (rel / int only)",
+            color = Palette.TextDim,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(-16.0, -8.0, -4.0, -1.0, 1.0, 4.0, 8.0, 16.0).forEach { beats ->
+                Pill(
+                    (if (beats > 0) "+" else "") + beats.roundToInt().toString(),
+                    false,
+                    accent,
+                    Modifier.weight(1f),
+                    enabled = canJump,
+                ) { onBeatJump(beats) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CueButton(
+    index: Int,
+    position: Double,
+    accent: Color,
+    modifier: Modifier,
+    onTap: (Int) -> Unit,
+    onLongPress: (Int) -> Unit,
+) {
+    val set = position >= 0
+    Box(
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (set) accent.copy(alpha = 0.25f) else Palette.PanelHigh)
+            .border(1.dp, if (set) accent else Palette.Border, RoundedCornerShape(6.dp))
+            .pointerInputCue(index, onTap, onLongPress),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                "${index + 1}",
+                color = if (set) accent else Palette.TextDim,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            if (set) {
+                Text(
+                    formatTime(position),
+                    color = Palette.TextDim,
+                    fontSize = 9.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+    }
+}
+
+/** Tap jumps to the cue; long press sets it, or clears one already set. */
+private fun Modifier.pointerInputCue(
+    index: Int,
+    onTap: (Int) -> Unit,
+    onLongPress: (Int) -> Unit,
+): Modifier = this.pointerInput(index) {
+    detectTapGestures(
+        onTap = { onTap(index) },
+        onLongPress = { onLongPress(index) },
+    )
+}
