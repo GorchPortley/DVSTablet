@@ -1,0 +1,404 @@
+# Preface
+
+Everything below and within this repository is AI Generated. I hate alpha-theta and the other various dj software companies more than i am ashamed to vibecode something, so here is a **DVS host that runs on android, and lightly supports rekordbox usbs**. I used a NI Audio DJ 8 to "develop" this but it only uses 2 of the decks so far. I claim no prestige from this project other than spelling the prompts correctly. If anyone charges you for this they are really dumb, it cost 30 bucks in claude usage. As i come up with ways to boss claude around this will be updated.
+
+**This is not good code, this is convenient code.**
+
+# TurnTablet
+
+A DVS (digital vinyl system) host for Android tablets. Control tracks on
+the tablet with Serato control vinyl through a Native Instruments Audio 8
+DJ — no laptop, no Rekordbox.
+
+There is deliberately **no mixer**. Each deck goes straight out of its own
+stereo pair on the interface so your hardware mixer stays in charge.
+
+---
+
+## The honest status
+
+| Part | State |
+|---|---|
+| Timecode decoding (Serato/Traktor/Pioneer/MixVibes) | Implemented, algorithm + constants verified against synthetic signal |
+| DVS tracking, scratch, needle drop, reverse | Implemented |
+| Library, waveforms, BPM/beat grid, cues, loops | Implemented |
+| Android audio backend (built-in + class-compliant USB) | **Verified running on a Galaxy Tab A (SM-T510): 48 kHz, ~12 ms** |
+| **NI Audio 8 DJ USB driver** | **Runs on real hardware** — enumerates, streams, and timecode tracking works. Output packing still being dialled in; see Troubleshooting. |
+
+The app installs, launches, opens the Audio 8 DJ and decodes timecode off
+Serato control vinyl on a Galaxy Tab A. The remaining work is the byte
+alignment of the outgoing audio stream.
+
+## Device support
+
+Builds for **armeabi-v7a and arm64-v8a**. The Galaxy Tab A 10.1 (SM-T510)
+is 32-bit ARM only, so dropping armeabi-v7a makes the APK refuse to
+install there with a bare "App not installed" — the installer finds no
+matching native library. Check with:
+
+```bash
+adb shell getprop ro.product.cpu.abilist
+```
+
+Minimum Android 10 (API 29).
+
+## Why the Audio 8 DJ needs a custom driver
+
+The Audio 8 DJ is not USB Audio Class compliant, so Android's audio stack
+does not see it at all. Plugging it in and hoping will not work, and no
+setting changes that.
+
+It is, however, fully documented: the Linux kernel's `snd-usb-caiaq`
+driver (GPL-2) implements the protocol. Android hands out a usbdevfs file
+descriptor for any USB device you grant permission to, and the NDK ships
+`linux/usbdevice_fs.h`, so the whole protocol can be run from userspace
+with the same ioctls libusb uses internally — no root, no kernel module.
+
+That is what `app/src/main/cpp/caiaq.cpp` does:
+
+1. Claim interface 0, select alternate setting 1
+2. `EP1_CMD_GET_DEVICE_INFO` over bulk EP 0x01/0x81 to read the device
+   spec (channel counts, data alignment)
+3. `EP1_CMD_AUDIO_PARAMS` to negotiate rate, depth and bytes-per-packet
+4. Stream isochronous URBs: EP 0x82 in, EP 0x06 out, 8 packets of 512
+   bytes each, 32 URBs deep, output clocked by input completions
+
+The sample packing (3-byte big-endian samples with check bytes) follows
+the kernel driver's three alignment modes; which one your unit uses is
+read from the device at runtime rather than assumed.
+
+**Practical requirement:** the Audio 8 DJ is bus-powered but draws more
+than a tablet's OTG port will supply. Use a **powered USB hub** or a
+Y-cable. If it does not enumerate, that is almost always why.
+
+## Troubleshooting the caiaq stream
+
+The interface reports a `data_alignment` mode (0, 2 or 3) that decides how
+samples are packed on the wire. Modes 0 and 2 do **not** start a packet on
+a sample boundary, and the kernel driver compensates with a phase offset
+that is easy to miss:
+
+| alignment | input offset | output offset |
+|---|---|---|
+| 0 | 5 bytes | 4 bytes |
+| 2 | 3 bytes | 4 bytes |
+| 3 | 0 | 0 |
+
+Getting these wrong produces two distinctive symptoms. A missing **input**
+offset of 3 bytes is exactly half a 6-byte stereo frame, so the channels
+arrive swapped and the deck tracks *backwards*. A missing **output**
+offset misaligns every sample, so playback is white noise that still
+follows the envelope of the track.
+
+Setup -> Diagnostics shows the negotiated alignment, the offsets in use,
+and a check-byte error count. Non-zero check-byte errors mean the input
+stream is misaligned. The MODE 0/2/3 buttons force an alignment if the
+device's own report turns out to be wrong; the test tone tells you
+whether the output path is clean independently of the decks.
+
+### Output glitching: found and fixed
+
+Symptom: a crackle on the output that sounded exactly like a too-small
+buffer in Rekordbox or Ableton, while timecode tracking stayed fast and
+accurate. That description was the clue that cracked it - it is the sound
+of late delivery, not of corrupted data.
+
+**Cause.** Output URBs were submitted one per input URB completion. That
+looks balanced, but completions are reaped in bursts, so between bursts
+the isochronous OUT endpoint had *nothing queued at all*. An empty ISO
+queue does not raise an error - with `USBDEVFS_URB_ISO_ASAP` the kernel
+just reschedules - the device simply receives nothing for those frames
+and repeats or holds the last sample. Measured: the queue hit zero about
+**560 times a second**.
+
+**Fix**, in three parts, each needed:
+
+1. *Keep the queue non-empty.* Prime it with correctly framed silence
+   (not from the ring - priming from the ring drains the cushion before
+   the engine has started producing, and it never comes back), then top it
+   up to a target depth rather than submitting one-for-one.
+2. *Rate-match per packet.* Kept full, the endpoint will absorb ~80000
+   frames/s while the engine makes 44100, so ~45% of packets must be
+   zero-length - which is exactly what the device does on its own input
+   stream. Doing this a whole URB at a time is too coarse and inserts
+   audible silence.
+3. *Clock it off the device, smoothly.* Credit accrues one frame per frame
+   **received**, so the output rate matches the device's own clock exactly
+   with no assumed constant. Frames arrive 80 at a time, so the credit is
+   released gradually (2% per packet slot) - releasing it immediately makes
+   the cadence bursty and the device answers with repeats.
+
+Measured on hardware, 440 Hz through the loopback, phase-continuity
+analysis:
+
+| build | output scheme | events/s | samples disturbed | pitch error |
+|---|---|---|---|---|
+| baseline | one URB per input completion | 22.8 | 0.48% | - |
+| | per-packet, chosen by ring level | 66.0 | 42.5% | - |
+| | fixed cadence, assumed packet rate | 3.8 | 0.07% | -0.45% |
+| | + PI servo on ring level | 3.0 | 0.04% | +0.56%, rang |
+| | credit from device clock, unsmoothed | 264.7 | 6.36% | +0.01% |
+| **current** | **+ smoothed credit release** | **2.0 - 5.8** | **0.03 - 0.16%** | **+0.00%** |
+
+Steady state now holds for minutes: output ring stable at ~1010 frames,
+**0 underruns in 6.6M frames**, endpoint starvation down from 560/s to
+1.2/s, pitch within 0.03%.
+
+Two dead ends worth not repeating. A servo on the ring level cannot work
+here, because the correction *is* the playback rate - it shows up as pitch
+error, and with an integral term it rings (the level swung 54 to 916
+frames and underran). And `urb->start_frame` is never written back on this
+xHCI path, so any frame-continuity counter built on it reads zero no
+matter what happens; that instrument has to be the in-flight URB count
+instead.
+
+### Input conditioning and the scope
+
+The scope had two independent display faults, both of which made a healthy
+control signal look broken:
+
+* It plotted **one sample in sixteen**. A Serato carrier is ~1 kHz, so the
+  phase step between plotted points is `16 * f / Fs` of a turn. At 48 kHz
+  that is exactly one third and the display collapses to **three fixed
+  dots**; at 96 kHz, six. At 44.1 kHz it aliases into a small number of
+  clusters at particular platter speeds. None of that says anything about
+  the signal. It now stores every sample - 256 points is 5.8 whole
+  revolutions, which draws as an actual circle.
+* It scaled against **full scale** while real control vinyl runs far below
+  it. Measured on this rig the carrier is -21 dBFS, which drew a circle of
+  radius ~8 px in a 74 px box - a blob in the middle of the window. It now
+  normalises against the level the decoder has already settled on
+  (`refLevel_`), with the boost capped so a dead input still draws small.
+
+There is now a per-deck **input trim** (0 to +30 dB) in Setup, since the
+Audio 8 DJ has no input gain of its own. Be clear about what it can and
+cannot do: it is digital, so it lifts signal and noise together and
+**cannot improve signal-to-noise**. It helps only where something
+downstream has a fixed absolute threshold - the decoder's zero-crossing
+`threshold_` is `128 << 16`, about -48 dBFS - so it is worth reaching for
+with a genuinely quiet cartridge, and does nothing for a signal already
+well above that.
+
+Measured condition of the control signal on this rig, for reference:
+
+```
+peak -20.9 / -21.3 dBFS     carrier 998.6 Hz
+channel balance -0.59 dB    L/R phase -86.3 deg (ideal +/-90)
+```
+
+That is a healthy signal: balance and quadrature are near ideal and it sits
+27 dB above the detection threshold.
+
+### Page faults on the audio thread
+
+`Track` mmaps the decoded PCM cache. `MADV_WILLNEED` is only advisory, so
+nothing kept those pages resident, and the engine renders **inline on the
+USB thread** - a major fault while reading the cache stalls URB turnaround
+for as long as storage takes to answer. That matched the measured
+worst-case engine block of 2.6-3.5 ms against a 726 us budget, and it
+explained why the glitch rate always scaled with engine load.
+
+The mapping is now faulted in at load time (`MAP_POPULATE`, plus an
+explicit touch of every page in case the kernel ignores it). Measured with
+two decks rendering, the glitch rate went from tracking engine load to
+being indistinguishable from idle.
+
+### Settings that were tested and did NOT help
+
+Run-to-run variance on this measurement is large - identical configurations
+have measured anywhere from 1.8 to 9.0 events/s - so single captures cannot
+rank two settings. Everything below is a mean of at least three runs.
+
+| knob | result |
+|---|---|
+| output ring size (256 - 4096 frames) | no effect beyond noise |
+| engine period (32 - 512 frames) | means 6.2 / 4.1 / 5.3 / 4.6, ranges overlap |
+| sample rate, engine idle | 96k looked 50x better than 44.1k... |
+| sample rate, under real load | ...but that reverses: at 96k the engine has half the time per frame |
+| output queue depth 8 or 12 | starvation drops 18x and the audio gets **worse** |
+
+That last row is worth keeping in mind: endpoint starvation and audible
+glitches are not the same thing, and optimising the counter made the sound
+worse. Depth 4 remains the default because it measured best.
+
+### Measuring it
+
+Patch an output back to an input, play the 440 Hz diagnostic tone, capture
+that pair, then measure **phase continuity** of the returned sine. Lost or
+re-sent samples step the carrier phase by `samples * omega`, so the count
+is exact, and gain, DC offset and noise in the analog path do not affect
+it. `scratchpad/phase.py` does this; `spec.py` reads the carrier
+frequency by Goertzel scan, which is the rate check - a zero-crossing
+estimate is skewed by the very glitches being measured and will report a
+rate error that is not there.
+
+Do NOT use a slow ramp as the test signal. It is sub-Hz, i.e. effectively
+DC, and every audio interface is AC-coupled, so it is filtered out
+completely and the capture is just noise.
+
+Also verify the instrument before trusting a clean reading: several
+counters here read zero because they were measuring nothing.
+
+## Library
+
+### Rescanning
+
+Opening the library view re-walks every folder already imported. Only URIs
+the library has never seen get their tags read - `MediaMetadataRetriever`
+costs tens of milliseconds a file, so touching every known track would make
+the view crawl once a collection is any size, while enumerating a tree is
+comparatively cheap.
+
+Tracks whose file has gone are dropped, but only when the whole tree listed
+cleanly and produced at least one file. An unplugged USB stick or a lapsed
+permission reads as an empty folder, and must never be taken as "the user
+deleted their library".
+
+### Sources
+
+Every imported folder or stick is a source, and tracks are tagged with the
+one they came from, so a friend's USB shows on its own tab instead of mixing
+into the tablet's music. Removing a source (the `x`, which asks twice) drops
+it and everything that came from it.
+
+`PURGE MISSING` drops tracks whose file can no longer be opened - but it
+first works out which sources are actually mounted, and **skips anything
+belonging to an offline one**. An unplugged stick has every track unreadable,
+and purging those would destroy a whole imported library that would come back
+the moment it was plugged in. Removing the source is the deliberate way to do
+that; purge is for files that have genuinely gone.
+
+Sources imported before this existed have no stored name, so one is derived
+from the tree URI the first time they are listed, and written back.
+
+### Crates
+
+A track is filed into a crate with the `+` on that crate's chip, which
+appears once a track is selected. This used to be a long press with nothing
+on screen to suggest it, which meant nobody found it.
+
+rekordbox playlists arrive as crates, named by their full path so
+"House / Deep" stays distinguishable from "Techno / Deep". Note that
+`createCrate` returns -1 for a name that already exists, so the import goes
+through `crateNamed`, which returns the existing crate - otherwise a second
+import of the same stick silently drops all its playlists.
+
+### Beat jump
+
+`JUMP` moves the deck a number of beats and lands on the grid, so repeated
+jumps stay in phase, and it carries an active loop along with it rather than
+snapping straight back into it.
+
+It does nothing in Absolute mode, where the record decides the position and
+the offset is re-derived from timecode every block - the row labels itself
+"rel / int only" rather than silently failing. Verified on hardware: at
+107.67 BPM, +16 beats moved 0:00 to 0:09 and back again, which is the
+8.92 s those beats are worth.
+
+### Beat grid
+
+The grid is `bpm` plus `first_beat`, and loops snap to it, so a grid a few
+milliseconds out makes every auto-loop land early or late. `SET 1` / `SET 2`
+anchor the grid to wherever that deck is sitting, which is only as accurate
+as the hand that stopped the platter; the `<<` `<` `>` `>>` buttons then trim
+it by 10 ms and 1 ms, and `1/2` shifts by half a beat for when analysis
+locked onto the off-beat. The current offset is shown in milliseconds beside
+them. Edits reach a deck already playing that track immediately, before the
+database round trip, so the change is audible on the next loop.
+
+### rekordbox USB sticks
+
+`+ REKORDBOX USB` reads a stick prepared by rekordbox: the track list from
+`PIONEER/rekordbox/export.pdb`, and the beat grid and cue points from the
+ANLZ files that database points at.
+
+`export.pdb` is Pioneer's own DeviceSQL page store, not SQLite, so it is
+walked by hand following Deep Symmetry's reverse-engineered specification.
+Two details are easy to get wrong and worth stating:
+
+* The page header packs `num_row_offsets` as **13 bits** and `num_rows` as
+  **11 bits**, least-significant-bit first across the three bytes at 0x18 -
+  not as two 16-bit fields.
+* `export.pdb` is little-endian but the ANLZ files are **big-endian**.
+
+Imported grids are trusted in place of our own analysis, since a rekordbox
+grid is as good as anything we would compute; anything arriving without one
+is queued for the normal analysis pass so its loops behave the same way.
+Hot cues keep their own slot (A-H to 1-8) and memory cues fill whatever slots
+are left, in time order.
+
+Verified against the real rekordbox exports published in the `rekordcrate`
+project: track titles, artists, keys, tempo and duration all read back
+correctly, and the beat grid comes out at 128.00 BPM with 0.469 s spacing,
+which is exactly 60/128. The cue path has no public fixture to test against -
+none of the sample sticks carry cue points - so it is covered by a
+round-trip test that builds PCOB and PCO2 sections from the specification
+and reads them back (`scratchpad/cuetest.py`). It has not yet been run
+against a real stick with cues on it.
+
+## Setup
+
+1. Sideload the APK (Settings → allow install from unknown sources).
+2. Connect the interface through a powered hub, then open **SETUP**. Your
+   Audio 8 DJ should appear under *Native Instruments interface*. Tap it
+   and grant USB permission.
+   - No interface? You can still use **Android audio** with a
+     class-compliant interface, or output-only to test the UI.
+3. Pick your control record under **Control record** — for Serato 2nd
+   edition vinyl that is *Serato 2nd Ed., side A* or *side B*, matching
+   the side you actually play.
+4. Turn on **Phono-level input** only if the decks are wired straight in
+   with no preamp. Through the Audio 8's own phono inputs, leave it off.
+5. Set **Channel routing**: deck 1 listens on inputs 1/2 and plays out
+   1/2, deck 2 on 3/4, and so on.
+6. **+ FOLDER** in the library to point at your music, then **ANALYSE**
+   to build waveforms and beat grids.
+
+## Using it
+
+- **ABS** — absolute mode. Needle position maps to track position; drop
+  the needle anywhere and the track follows. Normal DVS behaviour.
+- **REL** — relative mode. Only speed is taken from the record, so needle
+  drops are ignored and skips do not throw you off. Use on a rough deck.
+- **INT** — internal. Ignores the record entirely.
+- **Hot cues** — tap to jump, long press to set, long press again to clear.
+  Cues are saved per track.
+- **Auto loop** — 1/2/4/8/16 beats, snapped to the beat grid.
+- The **scope** next to each deck shows the raw timecode signal. A clean
+  circle means a healthy signal; a flat line means a dead channel, a small
+  blob means the level is too low, a fuzzy ring means a dirty stylus.
+
+## Building
+
+```bash
+gradle :app:assembleRelease
+```
+
+Requires Android SDK 37, NDK 27, CMake 4.1. The release APK is signed with
+the debug key — fine for sideloading, not for distribution.
+
+## Layout
+
+```
+app/src/main/cpp/
+  timecode.{h,cpp}   control-record decoding (LFSR, quadrature, pitch)
+  player.{h,cpp}     one deck: tracking, interpolation, cues, loops
+  engine.{h,cpp}     decks + routing + device
+  caiaq.{h,cpp}      userspace NI Audio 8 DJ driver
+  aaudio_device.*    Android audio backend
+  analysis.cpp       BPM, beat grid, three-band waveform
+  track.{h,cpp}      mmap'd PCM cache
+app/src/main/java/com/turntablet/dvs/
+  DjViewModel.kt     state, load/analyse orchestration
+  ui/                Compose UI
+```
+
+Decoded audio is cached as raw PCM (about 10 MB per minute) under the
+app's external cache, bounded by an LRU. Selecting a track in the browser
+starts decoding it so loading is instant.
+
+## Licence
+
+GPL-3. The timecode decoder is derived from [xwax](https://xwax.org/) by
+Mark Hills (GPL-3); the caiaq USB protocol is from the Linux kernel's
+`snd-usb-caiaq` by Daniel Mack and Karsten Wiese (GPL-2).
