@@ -50,12 +50,17 @@ void fft(std::vector<std::complex<float>>& a) {
 double gridScore(const std::vector<float>& flux, double periodFrames, int* bestPhase) {
     if (periodFrames < 2.0) return 0.0;
     const int p = static_cast<int>(std::lround(periodFrames));
+    const long n = static_cast<long>(flux.size());
     double best = -1.0;
     int bestPh = 0;
     for (int phase = 0; phase < p; phase++) {
         double sum = 0.0;
         int count = 0;
-        for (size_t i = phase; i < flux.size(); i += p) {
+        // Beat k sits at phase + k * period in double, rounded per beat, so a
+        // fractional period does not accumulate rounding error.
+        for (long k = 0;; k++) {
+            const long i = std::lround(phase + static_cast<double>(k) * periodFrames);
+            if (i >= n) break;
             sum += flux[i];
             count++;
         }
@@ -209,42 +214,75 @@ bool analyzeTrack(const std::string& pcmPath, unsigned rate, const std::string& 
 
     double bestScore = -1.0;
     int bestLag = 0;
-    for (int lag = std::max(2, minLag); lag <= maxLag && lag < static_cast<int>(flux.size() / 2);
-         lag++) {
+    const int minLagUsed = std::max(2, minLag);
+    int maxLagUsed = minLagUsed - 1;
+    std::vector<double> acf(maxLag + 2, 0.0);
+    for (int lag = minLagUsed; lag <= maxLag && lag < static_cast<int>(flux.size() / 2); lag++) {
         double sum = 0.0;
         for (size_t i = 0; i + lag < flux.size(); i++) {
             sum += static_cast<double>(flux[i]) * flux[i + lag];
         }
         sum /= (flux.size() - lag);
+        acf[lag] = sum;
+        maxLagUsed = lag;
         if (sum > bestScore) {
             bestScore = sum;
             bestLag = lag;
         }
     }
 
+    double lagBpmLog = 0.0, marginLog = 0.0;
     if (bestLag > 0) {
+        // The integer lag only resolves ~3 BPM around 128. Interpolate a
+        // parabola through the peak and its neighbours for a fractional lag.
+        double frac = bestLag;
+        if (bestLag > minLagUsed && bestLag + 1 <= maxLagUsed) {
+            const double a = acf[bestLag - 1], b = acf[bestLag], c = acf[bestLag + 1];
+            const double den = a - 2.0 * b + c;
+            if (den < 0.0) frac = bestLag + std::clamp(0.5 * (a - c) / den, -0.5, 0.5);
+        }
+
         // Autocorrelation happily locks onto half or double time. Score the
         // implied grids and prefer the candidate that lands in the range a
         // DJ would actually call the tempo.
-        double bestBpm = 60.0 * frameRate / bestLag;
+        double bestBpm = 60.0 * frameRate / frac;
+        const double lagBpm = bestBpm;
         double candidates[3] = {bestBpm, bestBpm * 2.0, bestBpm * 0.5};
         double chosen = bestBpm;
         double chosenScore = -1.0;
+        double runnerUpScore = -1.0;
         int chosenPhase = 0;
 
-        for (double c : candidates) {
-            if (c < 60.0 || c > 200.0) continue;
-            const double period = 60.0 * frameRate / c;
+        for (double c0 : candidates) {
+            if (c0 < 60.0 || c0 > 200.0) continue;
+            // Fine search around the lag estimate: the grid score is far more
+            // sensitive to tempo error than the autocorrelation peak is.
+            double c = c0;
+            double sc = -1.0;
             int phase = 0;
-            double sc = gridScore(flux, period, &phase);
+            for (int step = -30; step <= 30; step++) {
+                const double cand = c0 * (1.0 + 0.0005 * step);
+                int ph = 0;
+                const double s = gridScore(flux, 60.0 * frameRate / cand, &ph);
+                if (s > sc) {
+                    sc = s;
+                    c = cand;
+                    phase = ph;
+                }
+            }
             // Mild preference for the 85-175 range where most dance music sits.
             if (c >= 85.0 && c <= 175.0) sc *= 1.15;
             if (sc > chosenScore) {
+                runnerUpScore = chosenScore;
                 chosenScore = sc;
                 chosen = c;
                 chosenPhase = phase;
+            } else if (sc > runnerUpScore) {
+                runnerUpScore = sc;
             }
         }
+        lagBpmLog = lagBpm;
+        marginLog = runnerUpScore > 0.0 ? chosenScore / runnerUpScore : 0.0;
 
         res.bpm = chosen;
         res.firstBeat = chosenPhase / frameRate + (kFftSize * 0.5) / (double(rate) / kDecim);
@@ -263,8 +301,8 @@ bool analyzeTrack(const std::string& pcmPath, unsigned rate, const std::string& 
         fclose(fp);
     }
 
-    LOGI("analysis: %.1f BPM, first beat %.3fs, peak %.2f, %u buckets", res.bpm, res.firstBeat,
-         res.peak, res.bucketCount);
+    LOGI("analysis: %.3f BPM (lag est %.2f, margin %.2f), first beat %.3fs, peak %.2f, %u buckets",
+         res.bpm, lagBpmLog, marginLog, res.firstBeat, res.peak, res.bucketCount);
 
     if (out) *out = res;
     return true;
