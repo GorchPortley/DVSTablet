@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P0 | S | sonnet | low | no | W-01 |
+| DONE | P0 | S | sonnet | low | no | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/audio/TrackDecoder.kt`, `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`.
 
@@ -42,10 +42,18 @@ quickly stacks up concurrent MediaCodec decodes competing with the USB thread.
 - Change the PCM format, cache key, or cache budget.
 
 ## Acceptance
-- [ ] No code writes to `pcmFile(key)` directly; only `rename` produces it.
-- [ ] Two concurrent `ensureDecoded` calls for one key decode once.
-- [ ] Standard build passes.
+- [x] No code writes to `pcmFile(key)` directly; only `rename` produces it.
+- [x] Two concurrent `ensureDecoded` calls for one key decode once.
+- [x] Standard build passes.
 
 ## Verify
 - `grep -n "FileOutputStream" TrackDecoder.kt` shows the `.part` file.
 - Reason through: select track A (prefetch starts) → LOAD A immediately → the load waits on the mutex, then finds a complete file.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `app/src/main/java/com/turntablet/dvs/audio/TrackDecoder.kt`, `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`.
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket:
+  - `reanalyze()` (DjViewModel) also calls `TrackDecoder.decode` directly; its decode is now wrapped in the same per-key `decodeLocks` mutex (with a `has()` re-check inside) so it cannot write the same `.part` as a concurrent prefetch.
+  - `ensureDecoded` now takes `(t, onProgress, isCancelled)`; the one trailing-lambda caller (`loadToDeck`) now passes `onProgress = { ... }` by name, since a trailing lambda would otherwise bind to `isCancelled`.
+  - The `isCancelled` check is at the top of each decode loop pass (at most once per output buffer), so it also fires while the codec is returning no output.

@@ -29,7 +29,10 @@ import com.turntablet.dvs.data.Waveform
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 data class DeckUi(
@@ -674,7 +677,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             // the background, without a scroll ever waiting on a decode.
             AlbumArt.ensure(getApplication(), cache.cacheDir, t.key, t.uri)
             withContext(Dispatchers.Main) { artGeneration++ }
-            ensureDecoded(t)
+            ensureDecoded(t, isCancelled = { !isActive })
             Waveform.load(cache.waveformFile(t.key))?.let { wf ->
                 withContext(Dispatchers.Main) {
                     if (selectedTrack?.id == t.id) selectedWaveform = wf
@@ -696,13 +699,24 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun ensureDecoded(t: TrackEntry, onProgress: ((Float) -> Unit)? = null): TrackEntry? {
+    /**
+     * One decode per track key at a time: a second caller (LOAD while the
+     * browse prefetch is still running) waits here, then finds the finished
+     * file instead of starting another decode.
+     */
+    private val decodeLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+
+    private suspend fun ensureDecoded(
+        t: TrackEntry,
+        onProgress: ((Float) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false },
+    ): TrackEntry? = decodeLocks.getOrPut(t.key) { Mutex() }.withLock {
         val pcm = cache.pcmFile(t.key)
         var entry = t
         if (!cache.has(t.key)) {
             val decoded = TrackDecoder.decode(
-                getApplication(), Uri.parse(t.uri), pcm, onProgress,
-            ) ?: return null
+                getApplication(), Uri.parse(t.uri), pcm, onProgress, isCancelled,
+            ) ?: return@withLock null
             if (decoded.rate != t.rate) {
                 entry = t.copy(rate = decoded.rate)
                 library.upsertTrack(entry)
@@ -722,7 +736,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 entry = entry.copy(bpm = out[0], firstBeat = out[1], peak = out[2], analyzed = true)
             }
         }
-        return entry
+        entry
     }
 
     /** Analyses anything imported but not yet analysed, one at a time in the background. */
@@ -821,11 +835,11 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 updateDeck(deckIndex) { it.copy(loading = true, loadProgress = 0f, track = t) }
             }
 
-            val entry = ensureDecoded(t) { p ->
+            val entry = ensureDecoded(t, onProgress = { p ->
                 viewModelScope.launch(Dispatchers.Main) {
                     updateDeck(deckIndex) { it.copy(loadProgress = p) }
                 }
-            }
+            })
             if (entry == null) {
                 withContext(Dispatchers.Main) {
                     updateDeck(deckIndex) { it.copy(loading = false, track = null) }
@@ -1126,7 +1140,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) { scanStatus = "Re-analysing ${track.title}" }
             val pcm = cache.pcmFile(track.key)
             if (!cache.has(track.key)) {
-                TrackDecoder.decode(getApplication(), Uri.parse(track.uri), pcm) ?: return@launch
+                // Same per-key lock as ensureDecoded so this cannot decode
+                // alongside a prefetch of the same track.
+                decodeLocks.getOrPut(track.key) { Mutex() }.withLock {
+                    if (!cache.has(track.key)) {
+                        TrackDecoder.decode(getApplication(), Uri.parse(track.uri), pcm) ?: return@launch
+                    }
+                }
             }
             val out = DoubleArray(5)
             val ok = NativeEngine.nativeAnalyze(

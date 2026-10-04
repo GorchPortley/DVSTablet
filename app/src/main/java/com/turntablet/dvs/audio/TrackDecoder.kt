@@ -30,12 +30,18 @@ object TrackDecoder {
     /**
      * @param onProgress called with 0..1 occasionally; decoding a long
      *   track takes a few seconds so the UI needs something to show.
+     * @param isCancelled polled once per loop pass; true aborts the decode,
+     *   discards the partial file and returns null.
+     *
+     * The PCM is written to `<dest>.part` and renamed over [dest] only once
+     * complete, so [dest] never exists half-written.
      */
     fun decode(
         context: Context,
         uri: Uri,
         dest: File,
         onProgress: ((Float) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false },
     ): DecodedPcm? {
         val extractor = MediaExtractor()
         try {
@@ -74,12 +80,14 @@ object TrackDecoder {
         }
 
         var frames = 0L
+        var cancelled = false
+        val part = File(dest.parentFile, dest.name + ".part")
         try {
             codec.configure(format, null, null, 0)
             codec.start()
 
             dest.parentFile?.mkdirs()
-            FileOutputStream(dest).use { fos ->
+            FileOutputStream(part).use { fos ->
                 val out = fos.channel
                 val info = MediaCodec.BufferInfo()
                 var sawInputEnd = false
@@ -90,6 +98,10 @@ object TrackDecoder {
                 var outChannels = srcChannels
 
                 while (!sawOutputEnd) {
+                    if (isCancelled()) {
+                        cancelled = true
+                        break
+                    }
                     if (!sawInputEnd) {
                         val inIndex = codec.dequeueInputBuffer(10_000)
                         if (inIndex >= 0) {
@@ -150,9 +162,21 @@ object TrackDecoder {
                     }
                 }
             }
+
+            if (cancelled) {
+                part.delete()
+                return null
+            }
+            // Same directory, so this is a plain rename(2) that atomically
+            // replaces any stale dest.
+            if (!part.renameTo(dest)) {
+                Log.e(TAG, "could not move decoded PCM into place for $uri")
+                part.delete()
+                return null
+            }
         } catch (e: Exception) {
             Log.e(TAG, "decode failed for $uri", e)
-            runCatching { dest.delete() }
+            runCatching { part.delete() }
             return null
         } finally {
             runCatching { codec.stop() }
@@ -238,6 +262,14 @@ object TrackDecoder {
  */
 class PcmCache(context: Context, private val maxBytes: Long = 8L * 1024 * 1024 * 1024) {
     private val dir = File(context.externalCacheDir ?: context.cacheDir, "pcm").apply { mkdirs() }
+
+    init {
+        // A decode killed mid-write leaves a .part behind; nothing reads
+        // those, so sweep the ones too old to belong to a live decode.
+        val cutoff = System.currentTimeMillis() - 60L * 60 * 1000
+        dir.listFiles { f -> f.name.endsWith(".part") && f.lastModified() < cutoff }
+            ?.forEach { it.delete() }
+    }
 
     fun pcmFile(key: String) = File(dir, "$key.pcm")
     fun waveformFile(key: String) = File(dir, "$key.wf")
