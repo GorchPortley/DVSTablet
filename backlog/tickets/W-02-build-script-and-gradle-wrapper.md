@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P0 | S | haiku | low | no | W-01 |
+| DONE | P0 | S | haiku | low | no | W-01 |
 
 **Files you may touch:** `tools/build.ps1` (new), `gradlew`, `gradlew.bat`, `gradle/wrapper/*` (new), `CLAUDE.md` (Build section only).
 
@@ -38,3 +38,8 @@ delete, at which point every documented build command breaks.
 
 ## Verify
 - Run the script twice; the second run is fast (tasks up to date).
+
+## Implementation notes (2026-10-04, Haiku 4.5)
+- Files changed: tools/build.ps1 (new), gradlew, gradlew.bat, gradle/wrapper/gradle-wrapper.properties (new), CLAUDE.md
+- Build: BUILD SUCCESSFUL (both first and second runs verified)
+- Deviations from the ticket: none

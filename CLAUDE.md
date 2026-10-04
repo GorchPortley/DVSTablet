@@ -32,7 +32,8 @@ measurements; read the relevant section before changing behaviour it describes.
   (float32 stereo LE). Analysers: `backlog/recovered-tools/` (until W-05 moves them to `tools/measure/`).
 
 ## Build
-If `tools/build.ps1` exists, use it. Otherwise (PowerShell tool, proven):
+Use `powershell -ExecutionPolicy Bypass -File tools/build.ps1` (or add `-Variant debug` for debug
+build, or `-Full` for the raw log). Fallback (one line):
 ```
 $env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'; & 'C:\Users\Adrian\.gradle\wrapper\dists\gradle-9.7.0-bin\d4tj7w02tcgubx9zk9hbippn6\gradle-9.7.0\bin\gradle.bat' -p 'C:\Users\Adrian\Documents\Projects\DVSTablet' :app:assembleRelease --console=plain 2>&1 | Select-String -Pattern "^e: |error:|warning:.*\.(kt|cpp|h):|FAILED|BUILD " | Select-Object -First 25
 ```
