@@ -311,29 +311,48 @@ class Library(context: Context) {
     private fun query(sql: String, args: Array<String>): List<TrackEntry> {
         val out = mutableListOf<TrackEntry>()
         db.rawQuery(sql, args).use { c ->
-            while (c.moveToNext()) out.add(readTrack(c))
+            // Column lookup is a linear name search: do it once, not per row.
+            val id = c.getColumnIndexOrThrow("id")
+            val uri = c.getColumnIndexOrThrow("uri")
+            val key = c.getColumnIndexOrThrow("key")
+            val title = c.getColumnIndexOrThrow("title")
+            val artist = c.getColumnIndexOrThrow("artist")
+            val album = c.getColumnIndexOrThrow("album")
+            val genre = c.getColumnIndexOrThrow("genre")
+            val duration = c.getColumnIndexOrThrow("duration")
+            val rate = c.getColumnIndexOrThrow("rate")
+            val bpm = c.getColumnIndexOrThrow("bpm")
+            val firstBeat = c.getColumnIndexOrThrow("first_beat")
+            val musicalKey = c.getColumnIndexOrThrow("musical_key")
+            val peak = c.getColumnIndexOrThrow("peak")
+            val analyzed = c.getColumnIndexOrThrow("analyzed")
+            val addedAt = c.getColumnIndexOrThrow("added_at")
+            val sourceId = c.getColumnIndexOrThrow("source_id")
+            while (c.moveToNext()) {
+                out.add(
+                    TrackEntry(
+                        id = c.getLong(id),
+                        uri = c.getString(uri),
+                        key = c.getString(key),
+                        title = c.getString(title),
+                        artist = c.getString(artist),
+                        album = c.getString(album),
+                        genre = c.getString(genre),
+                        duration = c.getDouble(duration),
+                        rate = c.getInt(rate),
+                        bpm = c.getDouble(bpm),
+                        firstBeat = c.getDouble(firstBeat),
+                        musicalKey = c.getString(musicalKey),
+                        peak = c.getDouble(peak),
+                        analyzed = c.getInt(analyzed) != 0,
+                        addedAt = c.getLong(addedAt),
+                        sourceId = c.getLong(sourceId),
+                    ),
+                )
+            }
         }
         return out
     }
-
-    private fun readTrack(c: android.database.Cursor) = TrackEntry(
-        id = c.getLong(c.getColumnIndexOrThrow("id")),
-        uri = c.getString(c.getColumnIndexOrThrow("uri")),
-        key = c.getString(c.getColumnIndexOrThrow("key")),
-        title = c.getString(c.getColumnIndexOrThrow("title")),
-        artist = c.getString(c.getColumnIndexOrThrow("artist")),
-        album = c.getString(c.getColumnIndexOrThrow("album")),
-        genre = c.getString(c.getColumnIndexOrThrow("genre")),
-        duration = c.getDouble(c.getColumnIndexOrThrow("duration")),
-        rate = c.getInt(c.getColumnIndexOrThrow("rate")),
-        bpm = c.getDouble(c.getColumnIndexOrThrow("bpm")),
-        firstBeat = c.getDouble(c.getColumnIndexOrThrow("first_beat")),
-        musicalKey = c.getString(c.getColumnIndexOrThrow("musical_key")),
-        peak = c.getDouble(c.getColumnIndexOrThrow("peak")),
-        analyzed = c.getInt(c.getColumnIndexOrThrow("analyzed")) != 0,
-        addedAt = c.getLong(c.getColumnIndexOrThrow("added_at")),
-        sourceId = c.getLong(c.getColumnIndexOrThrow("source_id")),
-    )
 
     // ---- cue points -----------------------------------------------------
 

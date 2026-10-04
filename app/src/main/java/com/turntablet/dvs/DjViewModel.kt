@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -437,9 +438,21 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- library --------------------------------------------------------
 
-    fun refreshLibrary() {
-        viewModelScope.launch(Dispatchers.IO) {
+    /**
+     * Only the newest query may publish: each call cancels the one before, so
+     * a slow broad query ("ab") cannot land after a quicker narrow one ("abc").
+     * Always called on the main thread.
+     */
+    private var browseJob: Job? = null
+
+    fun refreshLibrary(debounceMs: Long = 0) {
+        browseJob?.cancel()
+        browseJob = viewModelScope.launch(Dispatchers.IO) {
+            if (debounceMs > 0) delay(debounceMs)
             val list = library.browse(searchTerm, sortBy, activeSource?.id, activeCrate?.id)
+            // The query itself cannot be interrupted; drop its result if a
+            // newer one has replaced it in the meantime.
+            ensureActive()
             withContext(Dispatchers.Main) { tracks = list }
         }
     }
@@ -554,7 +567,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setSearch(term: String) {
         searchTerm = term
-        refreshLibrary()
+        refreshLibrary(debounceMs = 150)
     }
 
     fun setSort(sort: String) {
