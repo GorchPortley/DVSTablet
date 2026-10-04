@@ -210,6 +210,11 @@ class Library(context: Context) {
         db.update("tracks", v, "id = ?", arrayOf(id.toString()))
     }
 
+    fun updatePeak(id: Long, peak: Double) {
+        val v = ContentValues().apply { put("peak", peak) }
+        db.update("tracks", v, "id = ?", arrayOf(id.toString()))
+    }
+
     fun findByUri(uri: String): TrackEntry? =
         query("SELECT * FROM tracks WHERE uri = ? LIMIT 1", arrayOf(uri)).firstOrNull()
 

@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | no | T-003 |
+| DONE | P1 | S | sonnet | low | no | T-003 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/data/Library.kt`.
 
@@ -44,8 +44,8 @@ The waveform (`<key>.wf`) is only written by `nativeAnalyze`, and
 - Stop `trim` from deleting `.wf` files (regeneration makes that fine).
 
 ## Acceptance
-- [ ] An analysed track with no `.wf` gets one the next time it is decoded; bpm/firstBeat unchanged.
-- [ ] Standard build passes.
+- [x] An analysed track with no `.wf` gets one the next time it is decoded; bpm/firstBeat unchanged.
+- [x] Standard build passes.
 
 ## Verify
 - Read the final `ensureDecoded` once and confirm `updateAnalysis` is still only called on the `!analyzed` path.
@@ -53,3 +53,9 @@ The waveform (`<key>.wf`) is only written by `nativeAnalyze`, and
 ## Hardware test (Adrian, on the tablet)
 1. Load a track that came from the rekordbox stick. After loading, the deck shows an overview and scrolling waveform (first load may take a few extra seconds).
 2. Its BPM and grid are the same as before.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `app/src/main/java/com/turntablet/dvs/DjViewModel.kt` (waveform-only rebuild block in `ensureDecoded`), `app/src/main/java/com/turntablet/dvs/data/Library.kt` (`updatePeak`).
+- Build: BUILD SUCCESSFUL
+- Step 3 check: `selectTrack` and `loadToDeck` both call `Waveform.load` after `ensureDecoded` returns (no change needed). `updateAnalysis` is still only called on the `!entry.analyzed` path in `ensureDecoded`.
+- Deviations from the ticket: none

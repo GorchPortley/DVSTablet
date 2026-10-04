@@ -735,6 +735,18 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             cache.touch(t.key)
         }
 
+        val wfFile = cache.waveformFile(entry.key)
+        if (entry.analyzed && !wfFile.exists()) {
+            // Grid is trusted (rekordbox or user-edited) - rebuild only the waveform.
+            val out = DoubleArray(5)
+            if (NativeEngine.nativeAnalyze(pcm.absolutePath, entry.rate, wfFile.absolutePath, out)) {
+                if (entry.peak <= 0.0) {
+                    library.updatePeak(entry.id, out[2])
+                    entry = entry.copy(peak = out[2])
+                }
+            }
+        }
+
         if (!entry.analyzed) {
             val out = DoubleArray(5)
             val ok = NativeEngine.nativeAnalyze(
