@@ -47,7 +47,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 ## Wave 3 — tooling that makes later sessions cheaper
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 18 | [W-04](tickets/W-04-tablet-helper-tool.md) | `tools/tt.py` tablet helper | P1 | M | sonnet | no | W-01 | TODO |
+| 18 | [W-04](tickets/W-04-tablet-helper-tool.md) | `tools/tt.py` tablet helper | P1 | M | sonnet | no | W-01 | DONE |
 | 19 | [W-05](tickets/W-05-adopt-recovered-measurement-tools.md) | Move recovered measurement tools into `tools/measure/` | P2 | S | haiku | no | W-01 | TODO |
 | 20 | [W-06](tickets/W-06-jvm-unit-tests.md) | JVM unit tests for the parsers | P2 | M | sonnet | no | W-02 | TODO |
 | 21 | [W-03](tickets/W-03-ship-script.md) | `tools/ship.ps1` | P2 | S | sonnet | no | W-02 | TODO |

@@ -23,6 +23,7 @@ measurements; read the relevant section before changing behaviour it describes.
   failed often and resets on every tablet reboot (re-arm with `adb tcpip 5555`
   while on USB). The tablet has ONE micro-USB port: while it is cabled to the PC
   the Audio 8 DJ is NOT attached, so hardware measurements are impossible then.
+- Use `python tools/tt.py` for adb work.
 - Prefer `uiautomator dump` text over screenshots (each screenshot read costs
   1-2k tokens and stays in context). Never tap blind coordinates — resolve
   labels from a fresh dump (`backlog/recovered-tools/drive.py` does this).
