@@ -105,25 +105,35 @@ just reschedules - the device simply receives nothing for those frames
 and repeats or holds the last sample. Measured: the queue hit zero about
 **560 times a second**.
 
-**Fix**, in three parts, each needed:
+**Fix**, in two parts, each needed:
 
-1. *Keep the queue non-empty.* Prime it with correctly framed silence
-   (not from the ring - priming from the ring drains the cushion before
-   the engine has started producing, and it never comes back), then top it
-   up to a target depth rather than submitting one-for-one.
-2. *Rate-match per packet.* Kept full, the endpoint will absorb ~80000
-   frames/s while the engine makes 44100, so ~45% of packets must be
-   zero-length - which is exactly what the device does on its own input
-   stream. Doing this a whole URB at a time is too coarse and inserts
-   audible silence.
-3. *Clock it off the device, smoothly.* Credit accrues one frame per frame
-   **received**, so the output rate matches the device's own clock exactly
-   with no assumed constant. Frames arrive 80 at a time, so the credit is
-   released gradually (2% per packet slot) - releasing it immediately makes
-   the cadence bursty and the device answers with repeats.
+1. *Keep the queue non-empty.* Prime it with `outQueueDepth` URBs (default
+   4) of correctly framed silence (not from the ring - priming from the
+   ring drains the cushion before the engine has started producing, and it
+   never comes back), then submit one output URB per input URB completion,
+   so the depth stays where it was primed. A deeper queue (8, 12) was
+   measured and is no better.
+2. *Mirror the device's own packet layout.* Each output URB copies the
+   packet layout of the input URB that just completed, slot for slot,
+   **including its zero-length packets** - the device sends those on its
+   own input stream, because the endpoint absorbs more frames per second
+   than the engine makes. Input and output share the device's clock, so
+   copying its cadence is rate-correct by construction: no assumed packet
+   rate, no credit accumulator, nothing to tune or drift. Keeping the
+   slots matters as much as the lengths - compacting the empty ones out
+   packs the audio into fewer, earlier microframes and changes the timing
+   being mirrored. Deciding the cadence locally (a fixed rate, a servo, a
+   credit accumulator) only ever approximates this, and the device answers
+   the mismatch by repeating samples.
+
+The "credit from device clock, smoothed release" scheme in the table below
+was the fix for a while and has been replaced by the mirror scheme above;
+Adrian rated the mirror scheme "almost absolutely perfect" on hardware.
+The table is kept as history.
 
 Measured on hardware, 440 Hz through the loopback, phase-continuity
-analysis:
+analysis (all rows up to and including "previous" predate the mirror
+scheme):
 
 | build | output scheme | events/s | samples disturbed | pitch error |
 |---|---|---|---|---|
@@ -132,9 +142,9 @@ analysis:
 | | fixed cadence, assumed packet rate | 3.8 | 0.07% | -0.45% |
 | | + PI servo on ring level | 3.0 | 0.04% | +0.56%, rang |
 | | credit from device clock, unsmoothed | 264.7 | 6.36% | +0.01% |
-| **current** | **+ smoothed credit release** | **2.0 - 5.8** | **0.03 - 0.16%** | **+0.00%** |
+| previous | + smoothed credit release | 2.0 - 5.8 | 0.03 - 0.16% | +0.00% |
 
-Steady state now holds for minutes: output ring stable at ~1010 frames,
+With that credit scheme steady state held for minutes: output ring stable at ~1010 frames,
 **0 underruns in 6.6M frames**, endpoint starvation down from 560/s to
 1.2/s, pitch within 0.03%.
 

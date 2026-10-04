@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | XS | sonnet | low | no | W-01 |
+| DONE | P2 | XS | sonnet | low | no | W-01 |
 
 **Files you may touch:** `README.md` (section "Output glitching: found and fixed" only), `CLAUDE.md` (remove the "(T-031)" note in Hard rule 5 when done).
 
@@ -29,4 +29,9 @@ queue primed with framed silence. Future agents reading README will tune or
 - Invent measurements. Do not change any code.
 
 ## Acceptance
-- [ ] README's description of the current scheme matches `caiaq.cpp`.
+- [x] README's description of the current scheme matches `caiaq.cpp`.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `README.md` (Output glitching section: Fix rewritten, table row relabelled "previous", history sentence added), `CLAUDE.md` (removed the stale-README note incl. "(T-031)" from Hard rule 5), ticket + `backlog/BACKLOG.md` status.
+- Build: BUILD SUCCESSFUL (tools/test.ps1: 29 run, 0 failed)
+- Deviations from the ticket: README's "Steady state now holds..." line reworded to "With that credit scheme steady state held..." so the old measurements are not read as current; steady-state depth described as prime-then-one-per-completion (matches code), not "top up to a target" (caiaq.h comment is stale on that point, not touched).

@@ -61,8 +61,7 @@ Builds go to the Dropbox root as `TurnTablet-<major.minor>.apk` (old ones kept).
 4. Never drop `armeabi-v7a`; never add a mixer.
 5. Do not change caiaq output scheduling (output URBs mirror each input URB's
    packet layout, silence priming, queue depth) unless a ticket explicitly says
-   so and is marked "Needs hardware: yes". Note: README's "credit release"
-   description is stale (T-031); the code comments in `caiaq.cpp` are current.
+   so and is marked "Needs hardware: yes".
 6. Kotlin: never add a `fun setX(...)` to a class that has a `var x by
    mutableStateOf(...)` — JVM signature clash, it has broken the build before.
 7. Before adding a JNI function, grep `jni_bridge.cpp` and `NativeEngine.kt`
