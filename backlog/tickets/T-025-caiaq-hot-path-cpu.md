@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | medium | yes | W-01 |
+| NEEDS-HW-TEST | P2 | S | sonnet | medium | yes | W-01 |
 
 **Files you may touch:** `app/src/main/cpp/caiaq.h`, `app/src/main/cpp/caiaq.cpp`.
 
@@ -30,10 +30,16 @@ The engine renders inline on the USB thread, so every cycle there is latency bud
 - Change ring sizes, block sizes, URB counts, packet layout or any scheduling (CLAUDE.md rules 2 and 5).
 
 ## Acceptance
-- [ ] No `%` on the ring's per-byte path.
-- [ ] `pump()` no longer fills the whole `blockOut_`.
-- [ ] Standard build passes.
+- [x] No `%` on the ring's per-byte path.
+- [x] `pump()` no longer fills the whole `blockOut_`.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Play two decks through the Audio 8 for 5 minutes: sound is the same or better (no new crackle, no noise).
 2. Optional: Setup → diagnostics, engine time figure should be equal or lower than before.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `app/src/main/cpp/caiaq.h` (ByteRing: power-of-two capacity, `mask_`, `& mask_` indexing), `app/src/main/cpp/caiaq.cpp` (pump: fill only `blockFrames_ * channels` floats).
+- Build: BUILD SUCCESSFUL (both ABIs compiled); `tools/test.ps1`: 29 run, 0 failed. Smoke test on tablet (USB, Audio 8 not attached): installed, launched, no crashes in crash buffer.
+- Contract check: `Engine::process` (the only `AudioCallback`) memsets `out` for `frames * outChannels` itself and `pump()` only reads the first `blockFrames_ * channels` floats, so the bounded fill is safe. Ring init size was already 64 KiB (a power of two), so capacity is unchanged.
+- Deviations from the ticket: none

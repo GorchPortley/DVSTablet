@@ -67,7 +67,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 31 | [T-009](tickets/T-009-first-beat-fold-to-bar.md) | Analyser folds the "1" into a beat, not a bar | P2 | S | sonnet | tab | T-008 | TODO |
 | 32 | [T-019](tickets/T-019-reduce-30hz-recomposition.md) | Whole screen recomposes 30x/s | P2 | M | sonnet | tab | T-007 | NEEDS-HW-TEST |
 | 33 | [T-020](tickets/T-020-waveform-drawing-cost.md) | Overview redrawn per frame; scrolling waveform shimmers | P2 | M | sonnet | tab | T-019 | TODO |
-| 34 | [T-025](tickets/T-025-caiaq-hot-path-cpu.md) | Two avoidable CPU costs on the USB audio thread | P2 | S | sonnet | yes | W-01 | TODO |
+| 34 | [T-025](tickets/T-025-caiaq-hot-path-cpu.md) | Two avoidable CPU costs on the USB audio thread | P2 | S | sonnet | yes | W-01 | NEEDS-HW-TEST |
 
 **Checkpoint C →** `/ship` and test.
 

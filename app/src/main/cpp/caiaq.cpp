@@ -664,7 +664,7 @@ void CaiaqDevice::pump() {
         if (!room) break;
 
         std::memcpy(blockIn_.data(), inFifo_.data(), sizeof(float) * blockFrames_ * channels);
-        std::fill(blockOut_.begin(), blockOut_.end(), 0.0f);
+        std::fill(blockOut_.begin(), blockOut_.begin() + blockFrames_ * channels, 0.0f);
 
         timespec t0{}, t1{};
         clock_gettime(CLOCK_MONOTONIC, &t0);

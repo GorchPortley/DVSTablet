@@ -52,9 +52,16 @@ struct CaiaqSpec {
 struct ByteRing {
     std::vector<uint8_t> buf;
     size_t head = 0, tail = 0;
+    // Capacity is always a power of two so indexing is `& mask_` rather than
+    // `% capacity()` (a library divide call per byte on armeabi-v7a). head and
+    // tail are free-running, so their wrap-around stays correct.
+    size_t mask_ = 0;
 
     void init(size_t capacity) {
-        buf.assign(capacity, 0);
+        size_t cap = 1;
+        while (cap < capacity) cap <<= 1;
+        buf.assign(cap, 0);
+        mask_ = cap - 1;
         head = tail = 0;
     }
     size_t capacity() const { return buf.size(); }
@@ -62,12 +69,12 @@ struct ByteRing {
     size_t space() const { return capacity() - size(); }
     void push(uint8_t v) {
         if (space() == 0) return;
-        buf[head % capacity()] = v;
+        buf[head & mask_] = v;
         head++;
     }
     uint8_t pop() {
         if (size() == 0) return 0;
-        const uint8_t v = buf[tail % capacity()];
+        const uint8_t v = buf[tail & mask_];
         tail++;
         return v;
     }
