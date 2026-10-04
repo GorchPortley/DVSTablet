@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | no | W-01 |
+| DONE | P2 | S | sonnet | low | no | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/MainActivity.kt`, `app/src/main/java/com/turntablet/dvs/ui/DeckPanel.kt`.
 
@@ -25,5 +25,10 @@ committed or reverted.
 - Change the averaging, window, reset or commit timings.
 
 ## Acceptance
-- [ ] Tapping deck 1 never changes deck 2's TAP label.
-- [ ] Standard build passes.
+- [x] Tapping deck 1 never changes deck 2's TAP label.
+- [x] Standard build passes.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `DjViewModel.kt` (`tapDeck` state; `tapTempo` finishes the other deck's run via `commitTap` before starting; `commitTap` resets `tapDeck`), `MainActivity.kt` (tap label values passed only to the deck that owns the run). `DeckPanel.kt` untouched.
+- Build: BUILD SUCCESSFUL; `tools/test.ps1`: 29 run, 0 failed.
+- Deviations from the ticket: none (ticket's line numbers had drifted, anchors still matched).

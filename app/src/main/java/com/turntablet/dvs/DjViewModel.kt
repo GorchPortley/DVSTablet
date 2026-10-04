@@ -1149,6 +1149,10 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     var tapCount by mutableStateOf(0)
         private set
 
+    /** The deck the current tap run belongs to; -1 when idle. */
+    var tapDeck by mutableStateOf(-1)
+        private set
+
     private val tapTimes = ArrayDeque<Double>()
     private var tapCommitJob: Job? = null
 
@@ -1175,6 +1179,15 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     fun tapTempo(deckIndex: Int) {
         val track = decks[deckIndex].track ?: return
         val now = System.nanoTime() / 1_000_000.0
+
+        // The run in progress belongs to the other deck: finish it (commit or
+        // revert, as its own quiet timeout would have) before starting fresh,
+        // so the two decks' taps never merge into one measurement.
+        if (tapDeck != -1 && tapDeck != deckIndex) {
+            tapCommitJob?.cancel()
+            commitTap(tapDeck)
+        }
+        tapDeck = deckIndex
 
         if (tapTimes.isNotEmpty() && now - tapTimes.last() > tapResetMs) tapTimes.clear()
         tapTimes.addLast(now)
@@ -1208,6 +1221,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         tapTimes.clear()
         tapCount = 0
         tapBpm = 0.0
+        tapDeck = -1
         val track = decks[deckIndex].track ?: return
         if (!enough || bpm !in 40.0..250.0) {
             // Put the grid back the way it was; a couple of stray taps must
