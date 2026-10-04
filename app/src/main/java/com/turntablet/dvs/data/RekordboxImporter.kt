@@ -1,0 +1,269 @@
+package com.turntablet.dvs.data
+
+import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.util.Log
+import androidx.documentfile.provider.DocumentFile
+
+/**
+ * Imports a rekordbox-formatted USB stick: the track list from `export.pdb`,
+ * the beat grid and cue points from the ANLZ files it points at, and the
+ * playlists, which become crates.
+ *
+ * Speed matters here. A stick holds one ANLZ directory per track, so
+ * resolving paths by listing directories costs one directory read per track
+ * on top of the file reads - minutes on a real collection. Every path in the
+ * database is known exactly, so document URIs are built directly instead
+ * ([directUri]), and listing is only used as a fallback.
+ */
+object RekordboxImporter {
+    private const val TAG = "TurnTablet"
+
+    data class Result(
+        val added: Int,
+        val withGrid: Int,
+        val withCues: Int,
+        val playlists: Int,
+        val missing: Int,
+        val error: String? = null,
+        /** Distinct reasons files could not be read, for the status line. */
+        val problems: List<String> = emptyList(),
+    )
+
+    /**
+     * Builds the document URI for a stick-absolute path without listing any
+     * directory. SAF document ids inside a tree are the tree's own id with
+     * the relative path appended, so this is exact when the provider follows
+     * that convention and simply fails to open when it does not.
+     */
+    private fun directUri(treeUri: Uri, path: String): Uri? = runCatching {
+        val treeDoc = DocumentsContract.getTreeDocumentId(treeUri) ?: return null
+        val rel = path.trimStart('/')
+        if (rel.isEmpty()) return null
+        val base = if (treeDoc.endsWith(":") || treeDoc.endsWith("/")) treeDoc else "$treeDoc/"
+        DocumentsContract.buildDocumentUriUsingTree(treeUri, base + rel)
+    }.getOrNull()
+
+    /** Falls back to walking the tree, caching one listing per directory. */
+    private class TreeResolver(private val root: DocumentFile) {
+        private val listings = HashMap<String, Map<String, DocumentFile>>()
+
+        private fun listing(dir: DocumentFile): Map<String, DocumentFile> =
+            listings.getOrPut(dir.uri.toString()) {
+                runCatching { dir.listFiles() }.getOrNull()
+                    ?.associateBy { (it.name ?: "").lowercase() }
+                    ?: emptyMap()
+            }
+
+        fun resolve(path: String): DocumentFile? {
+            var cur: DocumentFile = root
+            for (part in path.split('/')) {
+                if (part.isEmpty()) continue
+                cur = listing(cur)[part.lowercase()] ?: return null
+            }
+            return cur
+        }
+    }
+
+    private fun readAll(context: Context, uri: Uri): ByteArray? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+    }.getOrNull()
+
+    /** True if [treeUri] looks like a rekordbox stick. */
+    fun looksLikeRekordbox(context: Context, treeUri: Uri): Boolean {
+        directUri(treeUri, RekordboxPdb.DB_PATH)?.let {
+            if (readAll(context, it)?.isNotEmpty() == true) return true
+        }
+        val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
+            ?: return false
+        return TreeResolver(root).resolve(RekordboxPdb.DB_PATH) != null
+    }
+
+    fun import(
+        context: Context,
+        treeUri: Uri,
+        library: Library,
+        onProgress: ((done: Int, total: Int, name: String) -> Unit)? = null,
+    ): Result {
+        val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
+            ?: return Result(0, 0, 0, 0, 0, "could not open that folder")
+        val resolver = TreeResolver(root)
+        val problems = LinkedHashSet<String>()
+
+        /** Direct URI first, listing second. */
+        fun read(path: String): ByteArray? {
+            directUri(treeUri, path)?.let { u ->
+                readAll(context, u)?.let { return it }
+            }
+            return resolver.resolve(path)?.let { readAll(context, it.uri) }
+        }
+
+        fun locate(path: String): Uri? {
+            directUri(treeUri, path)?.let { u ->
+                // Confirm it really opens; a built URI for a missing file
+                // still looks valid until something reads it.
+                runCatching {
+                    context.contentResolver.openAssetFileDescriptor(u, "r")?.use { }
+                }.onSuccess { return u }
+            }
+            return resolver.resolve(path)?.uri
+        }
+
+        val dbBytes = read(RekordboxPdb.DB_PATH)
+            ?: return Result(0, 0, 0, 0, 0, "no ${RekordboxPdb.DB_PATH} here - not a rekordbox stick")
+
+        val tracks = RekordboxPdb.parse(dbBytes)
+        if (tracks.isEmpty()) return Result(0, 0, 0, 0, 0, "export.pdb held no tracks")
+
+        val sourceId = library.addSource(
+            treeUri.toString(),
+            root.name ?: Scanner.displayNameOf(treeUri),
+            Source.KIND_REKORDBOX,
+        )
+
+        var added = 0
+        var withGrid = 0
+        var withCues = 0
+        var missing = 0
+        // rekordbox track id -> our row id, for the playlists afterwards.
+        val idMap = HashMap<Int, Long>()
+
+        for ((i, t) in tracks.withIndex()) {
+            onProgress?.invoke(i + 1, tracks.size, t.title)
+
+            val audioUri = locate(t.filePath)
+            if (audioUri == null) {
+                missing++
+                if (problems.size < 4) problems.add(t.filePath.substringBeforeLast('/'))
+                continue
+            }
+
+            val uriString = audioUri.toString()
+            val existing = library.findByUri(uriString)
+
+            var analysis: RekordboxAnlz.Analysis? = null
+            if (t.analyzePath.isNotEmpty()) {
+                val dat = read(t.analyzePath)?.let { RekordboxAnlz.parse(it) }
+                // The .EXT holds the nexus-2 cue list with colours and
+                // comments, but is large - mostly waveform data we do not
+                // want. Only pay for it when the .DAT had no cues to give.
+                val ext = if (dat == null || dat.cues.isEmpty()) {
+                    read(t.analyzePath.replace(Regex("\\.DAT$", RegexOption.IGNORE_CASE), ".EXT"))
+                        ?.let { RekordboxAnlz.parse(it) }
+                } else {
+                    null
+                }
+                analysis = when {
+                    dat == null -> ext
+                    ext == null -> dat
+                    else -> RekordboxAnlz.Analysis(
+                        beats = dat.beats.ifEmpty { ext.beats },
+                        cues = dat.cues + ext.cues,
+                    )
+                }
+            }
+
+            val gridBpm = analysis?.gridBpm() ?: 0.0
+            val bpm = if (gridBpm > 0) gridBpm else t.bpm
+            val haveGrid = analysis?.beats?.isNotEmpty() == true
+
+            library.upsertTrack(
+                TrackEntry(
+                    id = existing?.id ?: 0,
+                    uri = uriString,
+                    key = Scanner.cacheKey(uriString),
+                    title = t.title.ifEmpty { t.filePath.substringAfterLast('/').substringBeforeLast('.') },
+                    artist = t.artist,
+                    album = t.album,
+                    genre = t.genre,
+                    musicalKey = t.key,
+                    duration = if (t.duration > 0) t.duration.toDouble() else (existing?.duration ?: 0.0),
+                    rate = if (t.sampleRate > 0) t.sampleRate else (existing?.rate ?: 44100),
+                    bpm = if (bpm > 0) bpm else (existing?.bpm ?: 0.0),
+                    firstBeat = if (haveGrid) analysis!!.firstBeat(bpm) else (existing?.firstBeat ?: 0.0),
+                    peak = existing?.peak ?: 0.0,
+                    // A rekordbox grid is as good as our own analysis, so a
+                    // track that arrives with one does not need re-analysing.
+                    analyzed = haveGrid || (existing?.analyzed ?: false),
+                    addedAt = existing?.addedAt ?: System.currentTimeMillis(),
+                    sourceId = sourceId,
+                ),
+            )
+            added++
+            if (haveGrid) withGrid++
+
+            val row = library.findByUri(uriString) ?: continue
+            idMap[t.id] = row.id
+
+            val cues = analysis?.cues.orEmpty()
+            if (cues.isNotEmpty()) {
+                // Eight slots. Hot cues keep their own letter; memory cues
+                // fill whatever is left, in time order.
+                val used = HashSet<Int>()
+                for (c in cues.filter { it.hotCue in 1..8 }) {
+                    library.setCue(row.id, c.hotCue - 1, c.time, c.comment)
+                    used.add(c.hotCue - 1)
+                }
+                var next = 0
+                for (c in cues.filter { it.hotCue == 0 }) {
+                    while (next in used) next++
+                    if (next > 7) break
+                    library.setCue(row.id, next, c.time, c.comment)
+                    used.add(next)
+                }
+                withCues++
+            }
+        }
+
+        val playlists = importPlaylists(dbBytes, idMap, library)
+
+        Log.i(
+            TAG,
+            "rekordbox: $added tracks, $withGrid grids, $withCues cued, " +
+                "$playlists playlists, $missing missing",
+        )
+        return Result(added, withGrid, withCues, playlists, missing, null, problems.toList())
+    }
+
+    /**
+     * Turns rekordbox playlists into crates. Folders in the playlist tree are
+     * flattened into their path, so "House / Deep" stays distinguishable from
+     * "Techno / Deep".
+     */
+    private fun importPlaylists(
+        dbBytes: ByteArray,
+        idMap: Map<Int, Long>,
+        library: Library,
+    ): Int {
+        val tree = RekordboxPdb.parsePlaylistTree(dbBytes)
+        val entries = RekordboxPdb.parsePlaylistEntries(dbBytes)
+        if (tree.isEmpty() || entries.isEmpty()) return 0
+
+        val byId = tree.associateBy { it.id }
+        fun fullName(node: RekordboxPdb.PlaylistNode): String {
+            val parts = ArrayList<String>()
+            var cur: RekordboxPdb.PlaylistNode? = node
+            val guard = HashSet<Int>()
+            while (cur != null && guard.add(cur.id)) {
+                parts.add(0, cur.name)
+                cur = byId[cur.parentId]
+            }
+            return parts.joinToString(" / ")
+        }
+
+        var made = 0
+        for (node in tree) {
+            if (node.isFolder) continue
+            val trackIds = entries[node.id].orEmpty()
+                .sortedBy { it.first }
+                .mapNotNull { idMap[it.second] }
+            if (trackIds.isEmpty()) continue
+            val crateId = library.crateNamed(fullName(node).ifBlank { "Playlist ${node.id}" })
+            if (crateId <= 0) continue
+            for (tid in trackIds) library.addToCrate(crateId, tid)
+            made++
+        }
+        return made
+    }
+}

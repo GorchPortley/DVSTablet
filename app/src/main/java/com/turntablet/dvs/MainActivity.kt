@@ -1,0 +1,450 @@
+package com.turntablet.dvs
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.turntablet.dvs.ui.DeckPanel
+import com.turntablet.dvs.ui.OverviewWaveform
+import com.turntablet.dvs.ui.Palette
+import com.turntablet.dvs.ui.ScrollingWaveform
+import com.turntablet.dvs.ui.SetupSheet
+import com.turntablet.dvs.ui.TurnTabletTheme
+import com.turntablet.dvs.ui.formatTime
+import com.turntablet.dvs.ui.LibraryPane
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // A DJ app that sleeps mid-set is useless.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+
+        // Go fully immersive: on a 10 inch tablet the status bar is both a
+        // waste of height and, worse, was overlapping the top bar and
+        // covering the SETUP button. Bars come back on a swipe.
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        }
+
+        setContent {
+            TurnTabletTheme {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Palette.Background)
+                        // Safety net for cutouts and for whenever the bars
+                        // are showing, so nothing is ever clipped.
+                        .safeDrawingPadding(),
+                ) {
+                    DjScreen()
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun DjScreen(vm: DjViewModel = viewModel()) {
+    val context = LocalContext.current
+    var showSetup by remember { mutableStateOf(false) }
+    var zoomSeconds by remember { mutableStateOf(8.0) }
+    var libraryView by remember { mutableStateOf(false) }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            // Persist access so the library survives a restart.
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            vm.addFolder(context, uri)
+        }
+    }
+
+    val rekordboxPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            vm.importRekordbox(context, uri)
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+
+        // ---- top bar ----
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Palette.Panel)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "TURNTABLET",
+                color = Palette.Text,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Black,
+            )
+            Spacer(Modifier.width(12.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(
+                        if (vm.audio.connected) Palette.Accent.copy(alpha = 0.18f)
+                        else Palette.Danger.copy(alpha = 0.18f),
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    if (vm.audio.connected) vm.audio.name else "NO AUDIO DEVICE",
+                    color = if (vm.audio.connected) Palette.Accent else Palette.Danger,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+
+            // The library needs the whole screen to be usable once it has
+            // more than a handful of tracks, so it is a view of its own
+            // rather than a strip squeezed under the decks.
+            listOf(false to "MIX", true to "LIBRARY").forEach { (wantLibrary, label) ->
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (libraryView == wantLibrary) Palette.Accent.copy(alpha = 0.22f)
+                            else Palette.PanelHigh,
+                        )
+                        .clickable {
+                            libraryView = wantLibrary
+                            // Pick up anything dropped on the tablet since
+                            // the last look, without a manual re-import.
+                            if (wantLibrary) vm.rescanFolders()
+                        }
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        label,
+                        color = if (libraryView == wantLibrary) Palette.Accent else Palette.TextDim,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            listOf(4.0 to "4s", 8.0 to "8s", 16.0 to "16s", 32.0 to "32s").forEach { (z, label) ->
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(
+                            if (zoomSeconds == z) Palette.Accent.copy(alpha = 0.2f)
+                            else Palette.PanelHigh,
+                        )
+                        .clickable { zoomSeconds = z }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        label,
+                        color = if (zoomSeconds == z) Palette.Accent else Palette.TextDim,
+                        fontSize = 10.sp,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+            }
+
+            Spacer(Modifier.width(8.dp))
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Palette.PanelHigh)
+                    .border(1.dp, Palette.Border, RoundedCornerShape(5.dp))
+                    .clickable { showSetup = true }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text("SETUP", color = Palette.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        if (!libraryView) {
+            // ---- waveforms ----
+            vm.decks.forEach { deck ->
+                // The weight has to sit on this wrapper: the two decks
+                // share whatever height is left above the deck panels.
+                Column(Modifier.weight(1f)) {
+                    ScrollingWaveform(
+                        deck = deck,
+                        accent = Palette.deck(deck.index),
+                        secondsVisible = zoomSeconds,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                    )
+                    OverviewWaveform(
+                        deck = deck,
+                        accent = Palette.deck(deck.index),
+                        modifier = Modifier.fillMaxWidth().height(30.dp),
+                        onSeek = { seconds -> NativeEngine.nativeCueTo(deck.index, seconds) },
+                    )
+                    Spacer(Modifier.height(2.dp))
+                }
+            }
+
+            // ---- decks ----
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                vm.decks.forEach { deck ->
+                    DeckPanel(
+                        deck = deck,
+                        onLoadRequested = {
+                            vm.selectedTrack?.let { vm.loadToDeck(deck.index, it) }
+                        },
+                        onModeChange = { vm.setMode(deck.index, it) },
+                        onCueTap = { vm.jumpToCue(deck.index, it) },
+                        onCueLongPress = { i ->
+                            if (deck.cues.getOrElse(i) { -1.0 } >= 0) vm.clearCue(deck.index, i)
+                            else vm.setCue(deck.index, i)
+                        },
+                        onAutoLoop = { vm.autoLoop(deck.index, it) },
+                        onBeatJump = { vm.beatJump(deck.index, it) },
+                        onSetGridHere = { vm.setGridHere(deck.index) },
+                        onTapTempo = { vm.tapTempo(deck.index) },
+                        tapBpm = vm.tapBpm,
+                        tapCount = vm.tapCount,
+                        onTogglePlay = { vm.togglePlay(deck.index) },
+                        onPitch = { vm.nudgeInternalPitch(deck.index, it) },
+                        onClearLoop = { vm.clearLoop(deck.index) },
+                        onRecue = { vm.recue(deck.index) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else {
+            // Browsing should not mean flying blind: keep a strip showing
+            // what each deck is playing and how long is left.
+            NowPlayingStrip(vm.decks)
+
+            // ---- library ----
+            LibraryPane(
+                tracks = vm.tracks,
+                searchTerm = vm.searchTerm,
+                sortBy = vm.sortBy,
+                selected = vm.selectedTrack,
+                status = vm.scanStatus,
+                crates = vm.crates,
+                activeCrate = vm.activeCrate,
+                onSearch = vm::setSearch,
+                onSort = vm::setSort,
+                onSelect = vm::selectTrack,
+                onLoad = { deck, t -> vm.loadToDeck(deck, t) },
+                sources = vm.sources,
+                activeSource = vm.activeSource,
+                onSelectSource = vm::selectSource,
+                onRemoveSource = vm::removeSource,
+                onPurge = vm::purgeUnavailable,
+                onAddFolder = { folderPicker.launch(null) },
+                onAddRekordbox = { rekordboxPicker.launch(null) },
+                onAnalyze = { vm.analyzePending() },
+                onSelectCrate = vm::selectCrate,
+                onCreateCrate = vm::createCrate,
+                onAddToCrate = vm::addSelectedToCrate,
+                onSetBpm = vm::setTrackBpm,
+                onGridHere = vm::setGridHere,
+                selectedWaveform = vm.selectedWaveform,
+                previewAnchor = vm.previewAnchor,
+                onPreviewAnchor = vm::movePreviewAnchor,
+                onDeleteCrate = vm::deleteCrate,
+                artDir = vm.artDir,
+                artGeneration = vm.artGeneration,
+                previewTrack = vm.previewTrack,
+                previewPlaying = vm.previewPlaying,
+                previewPosition = vm.previewPosition,
+                previewDuration = vm.previewDuration,
+                previewEnabled = vm.previewPair >= 0,
+                onPreview = { vm.preview(it) },
+                onTogglePreview = vm::togglePreview,
+                onStopPreview = vm::stopPreview,
+                onSeekPreview = vm::seekPreview,
+                onNudgeGrid = vm::nudgeGrid,
+                onNudgeGridBeats = vm::nudgeGridBeats,
+                onReanalyze = vm::reanalyze,
+                modifier = Modifier.fillMaxWidth().weight(1f),
+            )
+        }
+    }
+
+    if (showSetup) {
+        SetupSheet(
+            audio = vm.audio,
+            niDevices = vm.niDevices(context),
+            outputs = vm.outputEndpoints(context),
+            inputs = vm.inputEndpoints(context),
+            timecodeFormats = vm.timecodeFormats,
+            currentFormat = vm.timecodeFormat,
+            phono = vm.phono,
+            deckInputPairs = vm.deckInputPairs,
+            deckOutputPairs = vm.deckOutputPairs,
+            deckInputSwap = vm.deckInputSwap,
+            testTone = vm.testTone,
+            diagnostics = vm.diagnostics,
+            previewPair = vm.previewPair,
+            onPreviewPair = vm::routePreview,
+            inputGainDb = vm.inputGainDb,
+            onInputGainDb = { d, db -> vm.setInputGainDb(d, db) },
+            sampleRate = vm.sampleRate,
+            bufferFrames = vm.bufferFrames,
+            blockFrames = vm.blockFrames,
+            onSampleRate = { vm.applySampleRate(context, it) },
+            onBufferFrames = { vm.applyBufferFrames(context, it) },
+            onBlockFrames = { vm.applyBlockFrames(context, it) },
+            alignmentOverride = vm.alignmentOverride,
+            outOffsetOverride = vm.outOffsetOverride,
+            outQueueDepth = vm.outQueueDepth,
+            onConnectNi = { vm.connectNativeInstruments(context, it.device) },
+            onConnectAndroid = { out, inp -> vm.connectAndroidAudio(out, inp) },
+            onDisconnect = { vm.disconnectAudio() },
+            onFormatChange = { vm.setTimecode(it, vm.phono) },
+            onPhonoChange = { vm.setTimecode(vm.timecodeFormat, it) },
+            onInputPair = { d, p -> vm.setInputPair(d, p) },
+            onOutputPair = { d, p -> vm.setOutputPair(d, p) },
+            onInputSwap = { d, s -> vm.setInputSwap(d, s) },
+            onTestTone = { vm.enableTestTone(it) },
+            onRampTest = { vm.enableRampTest(it) },
+            onAlignment = { vm.applyAlignmentOverride(context, it) },
+            onOutOffset = { vm.applyOutOffsetOverride(context, it) },
+            onOutQueueDepth = { vm.applyOutQueueDepth(context, it) },
+            onCapture = { vm.captureLoopback(it) },
+            onRefresh = { vm.refreshDiagnostics() },
+            onDismiss = { showSetup = false },
+        )
+    }
+}
+
+/**
+ * Compact per-deck readout shown while browsing, so switching to the
+ * library never means losing sight of how long is left on the record.
+ */
+@Composable
+private fun NowPlayingStrip(decks: List<DeckUi>) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Palette.Panel)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        decks.forEach { deck ->
+            val accent = Palette.deck(deck.index)
+            val remaining = (deck.duration - deck.position).coerceAtLeast(0.0)
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Palette.PanelHigh)
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(accent),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${deck.index + 1}",
+                        color = androidx.compose.ui.graphics.Color.Black,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        deck.track?.title ?: "— empty —",
+                        color = Palette.Text,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        deck.track?.artist?.takeIf { it.isNotBlank() } ?: "",
+                        color = Palette.TextDim,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        if (deck.loaded) "-${formatTime(remaining)}" else "--:--",
+                        color = if (remaining < 30.0 && deck.loaded) Palette.Warn else accent,
+                        fontSize = 16.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        if (deck.locked) "TRACKING" else "NO SIGNAL",
+                        color = if (deck.locked) Palette.Accent else Palette.TextDim,
+                        fontSize = 8.sp,
+                    )
+                }
+            }
+        }
+    }
+}

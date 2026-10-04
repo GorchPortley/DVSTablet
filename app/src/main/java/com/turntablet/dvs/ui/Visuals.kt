@@ -1,0 +1,428 @@
+package com.turntablet.dvs.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
+import com.turntablet.dvs.DeckUi
+import com.turntablet.dvs.data.Waveform
+import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+
+/** Blends the three band energies into one colour, the way DJ software does. */
+private fun bandColor(low: Int, mid: Int, high: Int): Color {
+    val l = low / 255f
+    val m = mid / 255f
+    val h = high / 255f
+    val sum = (l + m + h).coerceAtLeast(0.0001f)
+    val r = (Palette.BandLow.red * l + Palette.BandMid.red * m + Palette.BandHigh.red * h) / sum
+    val g = (Palette.BandLow.green * l + Palette.BandMid.green * m + Palette.BandHigh.green * h) / sum
+    val b = (Palette.BandLow.blue * l + Palette.BandMid.blue * m + Palette.BandHigh.blue * h) / sum
+    return Color(r.coerceIn(0f, 1f), g.coerceIn(0f, 1f), b.coerceIn(0f, 1f))
+}
+
+/**
+ * The main scrolling waveform: playhead fixed in the centre, track moving
+ * under it, exactly like a needle sitting still over a moving record.
+ */
+@Composable
+fun ScrollingWaveform(
+    deck: DeckUi,
+    accent: Color,
+    secondsVisible: Double = 8.0,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.background(Palette.Panel)) {
+        val w = size.width
+        val h = size.height
+        val mid = h / 2f
+        val wf = deck.waveform
+
+        // Loop region behind everything else.
+        if (deck.loopEnabled && deck.loopOut > deck.loopIn) {
+            val x0 = timeToX(deck.loopIn, deck.position, secondsVisible, w)
+            val x1 = timeToX(deck.loopOut, deck.position, secondsVisible, w)
+            if (x1 > 0 && x0 < w) {
+                drawRect(
+                    color = Palette.Warn.copy(alpha = 0.15f),
+                    topLeft = Offset(max(0f, x0), 0f),
+                    size = androidx.compose.ui.geometry.Size(
+                        (min(w, x1) - max(0f, x0)).coerceAtLeast(0f), h,
+                    ),
+                )
+            }
+        }
+
+        // Beat grid.
+        if (deck.bpm > 0) {
+            val beat = 60.0 / deck.bpm
+            val firstBeat = deck.track?.firstBeat ?: 0.0
+            val startT = deck.position - secondsVisible / 2
+            val endT = deck.position + secondsVisible / 2
+            var n = floor((startT - firstBeat) / beat).toLong()
+            while (true) {
+                val t = firstBeat + n * beat
+                if (t > endT) break
+                if (t >= startT) {
+                    val x = timeToX(t, deck.position, secondsVisible, w)
+                    val downbeat = (n % 4L == 0L)
+                    drawLine(
+                        color = if (downbeat) Palette.TextDim.copy(alpha = 0.55f)
+                        else Palette.TextDim.copy(alpha = 0.22f),
+                        start = Offset(x, 0f),
+                        end = Offset(x, h),
+                        strokeWidth = if (downbeat) 2f else 1f,
+                    )
+                }
+                n++
+            }
+        }
+
+        // Waveform body. Step a couple of pixels to keep the draw list small.
+        if (wf != null && wf.bucketCount > 0) {
+            val spb = wf.secondsPerBucket
+            val step = 2f
+            var x = 0f
+            while (x < w) {
+                val t = deck.position + (x / w - 0.5) * secondsVisible
+                if (t >= 0) {
+                    val b = (t / spb).toInt()
+                    if (b in 0 until wf.bucketCount) {
+                        val peak = wf.peak(b) / 255f
+                        val c = bandColor(wf.low(b), wf.mid(b), wf.high(b))
+                        val half = (peak * (h / 2f - 2f)).coerceAtLeast(0.5f)
+                        drawLine(
+                            color = c,
+                            start = Offset(x, mid - half),
+                            end = Offset(x, mid + half),
+                            strokeWidth = step,
+                        )
+                    }
+                }
+                x += step
+            }
+        }
+
+        // Cue markers.
+        deck.cues.forEachIndexed { i, pos ->
+            if (pos >= 0) {
+                val x = timeToX(pos, deck.position, secondsVisible, w)
+                if (x >= -4 && x <= w + 4) {
+                    drawLine(
+                        color = Palette.Accent,
+                        start = Offset(x, 0f),
+                        end = Offset(x, h),
+                        strokeWidth = 2f,
+                    )
+                    drawRect(
+                        color = Palette.Accent,
+                        topLeft = Offset(x - 7f, 0f),
+                        size = androidx.compose.ui.geometry.Size(14f, 12f),
+                    )
+                }
+            }
+        }
+
+        // Playhead.
+        drawLine(
+            color = accent,
+            start = Offset(w / 2f, 0f),
+            end = Offset(w / 2f, h),
+            strokeWidth = 3f,
+        )
+    }
+}
+
+private fun timeToX(t: Double, center: Double, secondsVisible: Double, width: Float): Float =
+    (((t - center) / secondsVisible + 0.5) * width).toFloat()
+
+/** Whole-track overview. Tapping it needle-drops in relative/internal mode. */
+@Composable
+fun OverviewWaveform(
+    deck: DeckUi,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    onSeek: ((Double) -> Unit)? = null,
+) {
+    Box(
+        modifier = modifier
+            .background(Palette.PanelHigh)
+            .pointerInput(deck.duration, onSeek) {
+                if (onSeek != null) {
+                    detectTapGestures { offset ->
+                        if (deck.duration > 0) {
+                            onSeek(deck.duration * (offset.x / size.width).toDouble())
+                        }
+                    }
+                }
+            },
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val mid = h / 2f
+            val wf = deck.waveform ?: return@Canvas
+            if (wf.bucketCount <= 0) return@Canvas
+
+            val step = 2f
+            var x = 0f
+            while (x < w) {
+                val frac = x / w
+                val b = (frac * wf.bucketCount).toInt()
+                if (b in 0 until wf.bucketCount) {
+                    // Take the loudest bucket in this column so short
+                    // transients do not disappear when zoomed right out.
+                    val bEnd = min(wf.bucketCount, ((x + step) / w * wf.bucketCount).toInt() + 1)
+                    var peak = 0
+                    var lo = 0; var md = 0; var hi = 0
+                    for (i in b until bEnd) {
+                        if (wf.peak(i) > peak) {
+                            peak = wf.peak(i); lo = wf.low(i); md = wf.mid(i); hi = wf.high(i)
+                        }
+                    }
+                    val half = (peak / 255f * (h / 2f - 1f)).coerceAtLeast(0.5f)
+                    drawLine(
+                        color = bandColor(lo, md, hi).copy(alpha = 0.85f),
+                        start = Offset(x, mid - half),
+                        end = Offset(x, mid + half),
+                        strokeWidth = step,
+                    )
+                }
+                x += step
+            }
+
+            if (deck.duration > 0) {
+                val px = (deck.position / deck.duration).coerceIn(0.0, 1.0).toFloat() * w
+
+                // Shade what has already played. The boundary between shaded
+                // and unshaded is far easier to find at a glance than a thin
+                // line drawn over a busy waveform.
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.42f),
+                    topLeft = Offset(0f, 0f),
+                    size = Size(px, h),
+                )
+
+                // A dark halo either side keeps the line readable wherever it
+                // happens to sit, including over a bright transient.
+                drawLine(
+                    Color.Black.copy(alpha = 0.85f),
+                    Offset(px, 0f),
+                    Offset(px, h),
+                    strokeWidth = 6f,
+                )
+                drawLine(Color.White, Offset(px, 0f), Offset(px, h), strokeWidth = 2.5f)
+
+                // Wedges top and bottom, so the position is findable even
+                // where the waveform is loud right at the playhead.
+                val wedge = 5f
+                for (topEdge in listOf(true, false)) {
+                    val yBase = if (topEdge) 0f else h
+                    val yTip = if (topEdge) wedge * 1.6f else h - wedge * 1.6f
+                    drawPath(
+                        path = Path().apply {
+                            moveTo(px - wedge, yBase)
+                            lineTo(px + wedge, yBase)
+                            lineTo(px, yTip)
+                            close()
+                        },
+                        color = Color.White,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Waveform with the beat grid drawn over it, for checking tempo and grid in
+ * the library without loading the track onto a deck to look at it.
+ *
+ * Two strips: the whole track on top, to pick where to look, and a few
+ * seconds of detail below with a line on every beat and a brighter one on
+ * each downbeat. A grid that is out shows up immediately as beat lines
+ * sitting beside the transients rather than on them.
+ */
+@Composable
+fun GridPreview(
+    waveform: Waveform?,
+    bpm: Double,
+    firstBeat: Double,
+    duration: Double,
+    anchor: Double,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    secondsVisible: Double = 4.0,
+    onAnchor: (Double) -> Unit = {},
+) {
+    Column(modifier) {
+        // ---- whole track, for choosing where to look ----
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(16.dp)
+                .background(Palette.Background)
+                .pointerInput(duration) {
+                    detectTapGestures { o ->
+                        if (duration > 0) onAnchor(duration * (o.x / size.width).toDouble())
+                    }
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val wf = waveform ?: return@Canvas
+                if (wf.bucketCount <= 0) return@Canvas
+                var x = 0f
+                while (x < w) {
+                    val b = (x / w * wf.bucketCount).toInt()
+                    if (b in 0 until wf.bucketCount) {
+                        val half = (wf.peak(b) / 255f * (h / 2f)).coerceAtLeast(0.5f)
+                        drawLine(
+                            Palette.TextDim.copy(alpha = 0.7f),
+                            Offset(x, h / 2f - half),
+                            Offset(x, h / 2f + half),
+                            strokeWidth = 2f,
+                        )
+                    }
+                    x += 2f
+                }
+                if (duration > 0) {
+                    val px = (anchor / duration).coerceIn(0.0, 1.0).toFloat() * w
+                    val ww = (secondsVisible / duration).coerceIn(0.005, 1.0).toFloat() * w
+                    drawRect(
+                        color = accent.copy(alpha = 0.30f),
+                        topLeft = Offset(px, 0f),
+                        size = Size(ww, h),
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(2.dp))
+
+        // ---- detail, with the grid over it ----
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .background(Palette.Background),
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val mid = h / 2f
+                val wf = waveform
+                if (wf != null && wf.bucketCount > 0) {
+                    var x = 0f
+                    while (x < w) {
+                        val t = anchor + (x / w) * secondsVisible
+                        val b = wf.bucketAt(t)
+                        if (b in 0 until wf.bucketCount) {
+                            val half = (wf.peak(b) / 255f * (mid - 2f)).coerceAtLeast(0.5f)
+                            drawLine(
+                                bandColor(wf.low(b), wf.mid(b), wf.high(b)).copy(alpha = 0.9f),
+                                Offset(x, mid - half),
+                                Offset(x, mid + half),
+                                strokeWidth = 2f,
+                            )
+                        }
+                        x += 2f
+                    }
+                }
+
+                if (bpm > 0) {
+                    val beat = 60.0 / bpm
+                    // Start from the first grid line at or before the window.
+                    var n = kotlin.math.floor((anchor - firstBeat) / beat).toInt()
+                    while (true) {
+                        val t = firstBeat + n * beat
+                        if (t > anchor + secondsVisible) break
+                        if (t >= anchor) {
+                            val x = ((t - anchor) / secondsVisible).toFloat() * w
+                            // Every fourth beat is a downbeat; drawing it
+                            // brighter is what makes a half-beat error obvious.
+                            val down = ((n % 4) + 4) % 4 == 0
+                            drawLine(
+                                if (down) accent else accent.copy(alpha = 0.45f),
+                                Offset(x, 0f),
+                                Offset(x, h),
+                                strokeWidth = if (down) 2.5f else 1f,
+                            )
+                        }
+                        n++
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Lissajous display of the raw timecode signal.
+ *
+ * A healthy control signal traces a clean circle. A flat line means one
+ * channel is dead, a small blob means the level is too low, and a fuzzy
+ * ring means a dirty stylus or a worn record. It is the fastest way to
+ * tell whether the problem is the software or the needle.
+ */
+@Composable
+fun TimecodeScope(
+    deck: DeckUi,
+    accent: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier.background(Palette.Background)) {
+        val w = size.width
+        val h = size.height
+        val r = min(w, h) / 2f - 2f
+        val cx = w / 2f
+        val cy = h / 2f
+
+        // Reference ring at the nominal signal level.
+        drawCircle(
+            color = Palette.Border,
+            radius = r * 0.6f,
+            center = Offset(cx, cy),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f),
+        )
+        drawLine(Palette.Border, Offset(cx - r, cy), Offset(cx + r, cy), strokeWidth = 1f)
+        drawLine(Palette.Border, Offset(cx, cy - r), Offset(cx, cy + r), strokeWidth = 1f)
+
+        val pts = deck.scope
+        val n = deck.scopeCount
+        // Scale so a full-level signal fills the reference ring.
+        val gain = r * 0.6f / 0.5f
+        for (i in 0 until n) {
+            val x = cx + pts[i * 2] * gain
+            val y = cy - pts[i * 2 + 1] * gain
+            if (x.isFinite() && y.isFinite()) {
+                // Fade older points so direction of travel is visible.
+                val age = i.toFloat() / n.coerceAtLeast(1)
+                drawCircle(
+                    color = (if (deck.locked) accent else Palette.Danger)
+                        .copy(alpha = 0.15f + 0.85f * age),
+                    radius = 1.6f,
+                    center = Offset(x, y),
+                )
+            }
+        }
+    }
+}

@@ -1,0 +1,390 @@
+// TurnTablet - JNI bridge.
+//
+// One global engine. Everything here is called from the UI thread except
+// where noted; the engine's own locking keeps the audio thread safe.
+
+#include <jni.h>
+
+#include <memory>
+#include <string>
+
+#include "aaudio_device.h"
+#include "analysis.h"
+#include "caiaq.h"
+#include "engine.h"
+
+namespace {
+
+tt::Engine g_engine;
+
+std::string toStd(JNIEnv* env, jstring s) {
+    if (!s) return {};
+    const char* c = env->GetStringUTFChars(s, nullptr);
+    std::string r = c ? c : "";
+    if (c) env->ReleaseStringUTFChars(s, c);
+    return r;
+}
+
+std::string g_lastError;
+
+}  // namespace
+
+extern "C" {
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeInit(JNIEnv*, jobject,
+                                                                       jint sampleRate,
+                                                                       jint numDecks) {
+    g_engine.init(static_cast<unsigned>(sampleRate), numDecks);
+}
+
+JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_probe(JNIEnv*, jobject) { return 42; }
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartAAudio(
+    JNIEnv*, jobject, jint outDeviceId, jint inDeviceId, jint sampleRate) {
+    auto dev = std::make_unique<tt::AAudioDevice>(outDeviceId, inDeviceId,
+                                                  static_cast<unsigned>(sampleRate));
+    tt::AAudioDevice* raw = dev.get();
+    if (!g_engine.startDevice(std::move(dev))) {
+        g_lastError = raw->lastError();
+        return JNI_FALSE;
+    }
+    g_lastError.clear();
+    return JNI_TRUE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartCaiaq(
+    JNIEnv*, jobject, jint fd, jint sampleRate, jint productId, jint alignmentOverride,
+    jint outOffsetOverride, jint outQueueDepth, jint bufferFrames, jint blockFrames) {
+    auto dev = std::make_unique<tt::CaiaqDevice>(fd, static_cast<unsigned>(sampleRate), productId);
+    dev->setAlignmentOverride(alignmentOverride);
+    dev->setOutputOffsetOverride(outOffsetOverride);
+    dev->setOutputQueueDepth(outQueueDepth);
+    dev->setBufferFrames(static_cast<unsigned>(bufferFrames));
+    dev->setBlockFrames(static_cast<unsigned>(blockFrames));
+    if (!dev->open()) {
+        g_lastError = dev->lastError();
+        return JNI_FALSE;
+    }
+    tt::CaiaqDevice* raw = dev.get();
+    if (!g_engine.startDevice(std::move(dev))) {
+        g_lastError = raw->lastError();
+        return JNI_FALSE;
+    }
+    g_lastError.clear();
+    return JNI_TRUE;
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStopDevice(JNIEnv*, jobject) {
+    g_engine.stopDevice();
+}
+
+JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeDeviceName(JNIEnv* env,
+                                                                                jobject) {
+    tt::AudioDevice* d = g_engine.device();
+    return env->NewStringUTF(d ? d->name() : "");
+}
+
+JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeLastError(JNIEnv* env,
+                                                                               jobject) {
+    tt::AudioDevice* d = g_engine.device();
+    if (d && d->lastError() && d->lastError()[0] != '\0') {
+        return env->NewStringUTF(d->lastError());
+    }
+    return env->NewStringUTF(g_lastError.c_str());
+}
+
+JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSampleRate(JNIEnv*, jobject) {
+    return static_cast<jint>(g_engine.sampleRate());
+}
+
+JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeInputChannels(JNIEnv*, jobject) {
+    tt::AudioDevice* d = g_engine.device();
+    return d ? static_cast<jint>(d->inputChannels()) : 0;
+}
+
+JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeOutputChannels(JNIEnv*, jobject) {
+    tt::AudioDevice* d = g_engine.device();
+    return d ? static_cast<jint>(d->outputChannels()) : 0;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetTimecodeFormat(
+    JNIEnv* env, jobject, jstring name, jboolean phono) {
+    return g_engine.setTimecodeFormat(toStd(env, name), phono == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_com_turntablet_dvs_NativeEngine_nativeTimecodeFormats(JNIEnv* env, jobject) {
+    size_t count = 0;
+    const tt::TimecodeDef* defs = tt::timecodeDefs(&count);
+
+    jclass stringClass = env->FindClass("java/lang/String");
+    jobjectArray arr = env->NewObjectArray(static_cast<jsize>(count * 2), stringClass, nullptr);
+    for (size_t i = 0; i < count; i++) {
+        env->SetObjectArrayElement(arr, static_cast<jsize>(i * 2),
+                                   env->NewStringUTF(defs[i].name));
+        env->SetObjectArrayElement(arr, static_cast<jsize>(i * 2 + 1),
+                                   env->NewStringUTF(defs[i].desc));
+    }
+    return arr;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeLoadTrack(JNIEnv* env,
+                                                                                jobject, jint deck,
+                                                                                jstring pcmPath,
+                                                                                jint rate) {
+    return g_engine.loadTrack(deck, toStd(env, pcmPath), static_cast<unsigned>(rate)) ? JNI_TRUE
+                                                                                     : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeUnloadTrack(JNIEnv*, jobject,
+                                                                              jint deck) {
+    g_engine.unloadTrack(deck);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetMode(JNIEnv*, jobject,
+                                                                          jint deck, jint mode) {
+    g_engine.deck(deck).setMode(static_cast<tt::DeckMode>(mode));
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetInternalPitch(JNIEnv*, jobject,
+                                                                                   jint deck,
+                                                                                   jdouble p) {
+    g_engine.deck(deck).setInternalPitch(p);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeCueTo(JNIEnv*, jobject, jint deck,
+                                                                        jdouble seconds) {
+    g_engine.deck(deck).cueTo(seconds);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetCue(JNIEnv*, jobject,
+                                                                         jint deck, jint index,
+                                                                         jdouble seconds) {
+    g_engine.deck(deck).setCuePoint(index, seconds);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeClearCue(JNIEnv*, jobject,
+                                                                           jint deck, jint index) {
+    g_engine.deck(deck).clearCuePoint(index);
+}
+
+JNIEXPORT jdouble JNICALL Java_com_turntablet_dvs_NativeEngine_nativeGetCue(JNIEnv*, jobject,
+                                                                            jint deck,
+                                                                            jint index) {
+    return g_engine.deck(deck).cuePoint(index);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeJumpToCue(JNIEnv*, jobject,
+                                                                            jint deck,
+                                                                            jint index) {
+    g_engine.deck(deck).jumpToCue(index);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetLoop(JNIEnv*, jobject,
+                                                                          jint deck, jdouble in,
+                                                                          jdouble out) {
+    g_engine.deck(deck).setLoop(in, out);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeAutoLoop(JNIEnv*, jobject,
+                                                                           jint deck,
+                                                                           jdouble beats) {
+    g_engine.deck(deck).autoLoop(beats);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeLoadPreview(
+    JNIEnv* env, jobject, jstring pcmPath, jint rate) {
+    const char* p = env->GetStringUTFChars(pcmPath, nullptr);
+    const bool ok = g_engine.loadPreview(p ? p : "", static_cast<unsigned>(rate));
+    if (p) env->ReleaseStringUTFChars(pcmPath, p);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeUnloadPreview(JNIEnv*, jobject) {
+    g_engine.unloadPreview();
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetPreviewPair(JNIEnv*, jobject,
+                                                                                jint pair) {
+    g_engine.setPreviewPair(pair);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativePreviewPlay(JNIEnv*, jobject,
+                                                                             jboolean on) {
+    g_engine.preview().setPlaying(on == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativePreviewCueTo(JNIEnv*, jobject,
+                                                                              jdouble seconds) {
+    g_engine.preview().cueTo(seconds);
+}
+
+// position, duration, playing, loaded
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeGetPreviewState(
+    JNIEnv* env, jobject, jdoubleArray outArr) {
+    constexpr int kPreviewStateSize = 4;
+    if (!outArr || env->GetArrayLength(outArr) < kPreviewStateSize) return;
+    const tt::DeckState s = g_engine.preview().snapshot();
+    jdouble v[kPreviewStateSize];
+    v[0] = s.trackPosition;
+    v[1] = s.duration;
+    v[2] = s.playing ? 1.0 : 0.0;
+    v[3] = s.loaded ? 1.0 : 0.0;
+    env->SetDoubleArrayRegion(outArr, 0, kPreviewStateSize, v);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetPlaying(JNIEnv*, jobject,
+                                                                            jint deck,
+                                                                            jboolean on) {
+    g_engine.deck(deck).setPlaying(on == JNI_TRUE);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeBeatJump(JNIEnv*, jobject,
+                                                                              jint deck,
+                                                                              jdouble beats) {
+    return g_engine.deck(deck).beatJump(beats) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeClearLoop(JNIEnv*, jobject,
+                                                                            jint deck) {
+    g_engine.deck(deck).clearLoop();
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetLoopEnabled(JNIEnv*, jobject,
+                                                                                 jint deck,
+                                                                                 jboolean on) {
+    g_engine.deck(deck).setLoopEnabled(on == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetBeatGrid(JNIEnv*, jobject,
+                                                                              jint deck,
+                                                                              jdouble bpm,
+                                                                              jdouble firstBeat) {
+    g_engine.deck(deck).setBeatGrid(bpm, firstBeat);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetInputPair(JNIEnv*, jobject,
+                                                                               jint deck,
+                                                                               jint pair) {
+    g_engine.setInputPair(deck, pair);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetOutputPair(JNIEnv*, jobject,
+                                                                                jint deck,
+                                                                                jint pair) {
+    g_engine.setOutputPair(deck, pair);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetInputSwap(JNIEnv*, jobject,
+                                                                               jint deck,
+                                                                               jboolean swap) {
+    g_engine.setInputSwap(deck, swap == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetTestTone(JNIEnv*, jobject,
+                                                                              jboolean on,
+                                                                              jdouble hz) {
+    // hz < 0 is the diagnostic sentinel for the packet-level bypass; it
+    // deliberately leaves the engine running so the load stays realistic.
+    if (hz < 0.0) {
+        tt::g_rawTone.store(on == JNI_TRUE);
+        return;
+    }
+    g_engine.setTestTone(on == JNI_TRUE, hz);
+}
+
+// Stream health for the setup screen. Empty when the device is not one
+// we have counters for.
+JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeAudioDiagnostics(JNIEnv* env,
+                                                                                      jobject) {
+    tt::AudioDevice* d = g_engine.device();
+    auto* caiaq = dynamic_cast<tt::CaiaqDevice*>(d);
+    if (!caiaq) return env->NewStringUTF("");
+    return env->NewStringUTF(caiaq->diagnostics().c_str());
+}
+
+// Fills a caller-supplied double[12] to avoid allocating on every UI frame.
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeGetDeckState(JNIEnv* env, jobject,
+                                                                               jint deck,
+                                                                               jdoubleArray outArr) {
+    // Keep this count, the array below, and NativeEngine.ST_SIZE in step.
+    // Writing past the end here corrupts the stack rather than failing
+    // gracefully, which is exactly how it announced itself.
+    constexpr int kStateSize = 14;
+    if (!outArr || env->GetArrayLength(outArr) < kStateSize) return;
+    const tt::DeckState s = g_engine.deck(deck).snapshot();
+
+    jdouble v[kStateSize];
+    v[0] = s.trackPosition;
+    v[1] = s.recordPosition;
+    v[2] = s.pitch;
+    v[3] = s.duration;
+    v[4] = s.signalDb;
+    v[5] = s.bpm;
+    v[6] = s.locked ? 1.0 : 0.0;
+    v[7] = s.loaded ? 1.0 : 0.0;
+    v[8] = s.loopEnabled ? 1.0 : 0.0;
+    v[9] = s.loopIn;
+    v[10] = s.loopOut;
+    v[11] = static_cast<double>(s.mode);
+    v[12] = s.playing ? 1.0 : 0.0;
+    v[13] = g_engine.deck(deck).internalPitch();
+
+    env->SetDoubleArrayRegion(outArr, 0, kStateSize, v);
+}
+
+// Copies recent stereo scope points; returns how many (x,y) pairs written.
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetInputGain(JNIEnv*, jobject,
+                                                                              jint deck,
+                                                                              jfloat gain) {
+    g_engine.setInputGain(deck, gain);
+}
+
+JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeGetScope(JNIEnv* env, jobject,
+                                                                           jint deck,
+                                                                           jfloatArray outArr) {
+    if (!outArr) return 0;
+    const jsize cap = env->GetArrayLength(outArr) / 2;
+    if (cap <= 0) return 0;
+
+    std::vector<float> tmp(static_cast<size_t>(cap) * 2, 0.0f);
+    const size_t n = g_engine.timecoder(deck).copyScope(tmp.data(), static_cast<size_t>(cap));
+    if (n > 0) {
+        env->SetFloatArrayRegion(outArr, 0, static_cast<jsize>(n * 2), tmp.data());
+    }
+    return static_cast<jint>(n);
+}
+
+// Blocking; call from a background thread. Fills double[5]:
+// bpm, firstBeat, peak, duration, bucketCount.
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeAnalyze(
+    JNIEnv* env, jobject, jstring pcmPath, jint rate, jstring waveformPath, jdoubleArray outArr) {
+    tt::AnalysisResult res;
+    const bool ok = tt::analyzeTrack(toStd(env, pcmPath), static_cast<unsigned>(rate),
+                                     toStd(env, waveformPath), &res);
+    if (ok && outArr && env->GetArrayLength(outArr) >= 5) {
+        jdouble v[5] = {res.bpm, res.firstBeat, res.peak, res.duration,
+                        static_cast<double>(res.bucketCount)};
+        env->SetDoubleArrayRegion(outArr, 0, 5, v);
+    }
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartCapture(JNIEnv*, jobject,
+                                                                               jint pair,
+                                                                               jdouble seconds) {
+    g_engine.startCapture(pair, seconds);
+}
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeCaptureReady(JNIEnv*,
+                                                                                   jobject) {
+    return g_engine.captureReady() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeWriteCapture(JNIEnv* env,
+                                                                                   jobject,
+                                                                                   jstring path) {
+    return g_engine.writeCapture(toStd(env, path)) ? JNI_TRUE : JNI_FALSE;
+}
+
+}  // extern "C"

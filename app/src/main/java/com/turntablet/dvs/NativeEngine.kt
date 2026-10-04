@@ -1,0 +1,129 @@
+package com.turntablet.dvs
+
+/**
+ * Thin binding to the native DVS engine. Every call here is cheap except
+ * [nativeAnalyze], which blocks and must be run off the main thread.
+ */
+object NativeEngine {
+    init { System.loadLibrary("turntable") }
+
+    const val MODE_ABSOLUTE = 0
+    const val MODE_RELATIVE = 1
+    const val MODE_INTERNAL = 2
+
+    /** Indices into the array filled by [nativeGetDeckState]. */
+    const val ST_TRACK_POS = 0
+    const val ST_RECORD_POS = 1
+    const val ST_PITCH = 2
+    const val ST_DURATION = 3
+    const val ST_SIGNAL_DB = 4
+    const val ST_BPM = 5
+    const val ST_LOCKED = 6
+    const val ST_LOADED = 7
+    const val ST_LOOP_ON = 8
+    const val ST_LOOP_IN = 9
+    const val ST_LOOP_OUT = 10
+    const val ST_MODE = 11
+    const val ST_PLAYING = 12
+    const val ST_INT_PITCH = 13
+    const val ST_SIZE = 14
+
+    external fun probe(): Int
+
+    external fun nativeInit(sampleRate: Int, numDecks: Int)
+
+    external fun nativeStartAAudio(outDeviceId: Int, inDeviceId: Int, sampleRate: Int): Boolean
+    /** [alignmentOverride] of -1 trusts the device's own report. */
+    external fun nativeStartCaiaq(
+        fd: Int,
+        sampleRate: Int,
+        productId: Int,
+        alignmentOverride: Int,
+        outOffsetOverride: Int,
+        outQueueDepth: Int,
+        bufferFrames: Int,
+        blockFrames: Int,
+    ): Boolean
+    external fun nativeStopDevice()
+    external fun nativeDeviceName(): String
+    external fun nativeLastError(): String
+    external fun nativeSampleRate(): Int
+    external fun nativeInputChannels(): Int
+    external fun nativeOutputChannels(): Int
+
+    external fun nativeSetTimecodeFormat(name: String, phono: Boolean): Boolean
+    /** Flat array of name, description, name, description, ... */
+    external fun nativeTimecodeFormats(): Array<String>
+
+    external fun nativeLoadTrack(deck: Int, pcmPath: String, rate: Int): Boolean
+    external fun nativeUnloadTrack(deck: Int)
+
+    external fun nativeSetMode(deck: Int, mode: Int)
+    external fun nativeSetInternalPitch(deck: Int, p: Double)
+    external fun nativeCueTo(deck: Int, seconds: Double)
+    external fun nativeSetCue(deck: Int, index: Int, seconds: Double)
+    external fun nativeClearCue(deck: Int, index: Int)
+    external fun nativeGetCue(deck: Int, index: Int): Double
+    external fun nativeJumpToCue(deck: Int, index: Int)
+
+    external fun nativeSetLoop(deck: Int, inSeconds: Double, outSeconds: Double)
+
+    external fun nativeBeatJump(deck: Int, beats: Double): Boolean
+
+    external fun nativeSetPlaying(deck: Int, on: Boolean)
+
+    // ---- preview (PFL) --------------------------------------------------
+
+    external fun nativeLoadPreview(pcmPath: String, rate: Int): Boolean
+
+    external fun nativeUnloadPreview()
+
+    /** -1 routes the preview nowhere. */
+    external fun nativeSetPreviewPair(pair: Int)
+
+    external fun nativePreviewPlay(on: Boolean)
+
+    external fun nativePreviewCueTo(seconds: Double)
+
+    /** Fills position, duration, playing, loaded. */
+    external fun nativeGetPreviewState(out: DoubleArray)
+
+    const val PV_POSITION = 0
+    const val PV_DURATION = 1
+    const val PV_PLAYING = 2
+    const val PV_LOADED = 3
+    const val PV_SIZE = 4
+    external fun nativeAutoLoop(deck: Int, beats: Double)
+    external fun nativeClearLoop(deck: Int)
+    external fun nativeSetLoopEnabled(deck: Int, on: Boolean)
+
+    external fun nativeSetBeatGrid(deck: Int, bpm: Double, firstBeat: Double)
+    external fun nativeSetInputPair(deck: Int, pair: Int)
+    external fun nativeSetOutputPair(deck: Int, pair: Int)
+
+    /** Swaps the timecode channel pair; fixes a deck that tracks backwards. */
+    external fun nativeSetInputSwap(deck: Int, swap: Boolean)
+
+    /** Diagnostic sine on all outputs, bypassing the decks entirely. */
+    external fun nativeSetTestTone(on: Boolean, hz: Double)
+
+    /** Stream health for the NI interface; empty string for other devices. */
+    external fun nativeAudioDiagnostics(): String
+
+    /** Records a raw input pair to memory, for loopback analysis. */
+    external fun nativeStartCapture(pair: Int, seconds: Double)
+    external fun nativeCaptureReady(): Boolean
+    external fun nativeWriteCapture(path: String): Boolean
+
+    external fun nativeGetDeckState(deck: Int, out: DoubleArray)
+    external fun nativeGetScope(deck: Int, out: FloatArray): Int
+
+    external fun nativeSetInputGain(deck: Int, gain: Float)
+
+    external fun nativeAnalyze(
+        pcmPath: String,
+        rate: Int,
+        waveformPath: String,
+        out: DoubleArray,
+    ): Boolean
+}

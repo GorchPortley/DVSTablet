@@ -1,0 +1,273 @@
+#include "analysis.h"
+
+#include <android/log.h>
+
+#include <algorithm>
+#include <cmath>
+#include <complex>
+#include <cstdio>
+#include <cstring>
+
+#include "track.h"
+
+#define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TurnTablet", __VA_ARGS__)
+
+namespace tt {
+namespace {
+
+constexpr int kDecim = 4;      // analyse onsets at ~11 kHz
+constexpr int kFftSize = 512;
+constexpr int kHop = 128;
+constexpr uint32_t kBucketSamples = 256;
+
+// In-place iterative radix-2 FFT.
+void fft(std::vector<std::complex<float>>& a) {
+    const size_t n = a.size();
+    for (size_t i = 1, j = 0; i < n; i++) {
+        size_t bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) std::swap(a[i], a[j]);
+    }
+    for (size_t len = 2; len <= n; len <<= 1) {
+        const float ang = -2.0f * static_cast<float>(M_PI) / static_cast<float>(len);
+        const std::complex<float> wl(std::cos(ang), std::sin(ang));
+        for (size_t i = 0; i < n; i += len) {
+            std::complex<float> w(1.0f, 0.0f);
+            for (size_t k = 0; k < len / 2; k++) {
+                const std::complex<float> u = a[i + k];
+                const std::complex<float> v = a[i + k + len / 2] * w;
+                a[i + k] = u + v;
+                a[i + k + len / 2] = u - v;
+                w *= wl;
+            }
+        }
+    }
+}
+
+// Scores a candidate beat period by how much onset energy lands on the
+// grid it implies. Used to choose between a tempo and its harmonics.
+double gridScore(const std::vector<float>& flux, double periodFrames, int* bestPhase) {
+    if (periodFrames < 2.0) return 0.0;
+    const int p = static_cast<int>(std::lround(periodFrames));
+    double best = -1.0;
+    int bestPh = 0;
+    for (int phase = 0; phase < p; phase++) {
+        double sum = 0.0;
+        int count = 0;
+        for (size_t i = phase; i < flux.size(); i += p) {
+            sum += flux[i];
+            count++;
+        }
+        if (count > 0) {
+            const double mean = sum / count;
+            if (mean > best) {
+                best = mean;
+                bestPh = phase;
+            }
+        }
+    }
+    if (bestPhase) *bestPhase = bestPh;
+    return best;
+}
+
+}  // namespace
+
+bool analyzeTrack(const std::string& pcmPath, unsigned rate, const std::string& waveformPath,
+                  AnalysisResult* out) {
+    Track tr;
+    if (!tr.open(pcmPath, rate)) return false;
+
+    const int64_t frames = tr.frames();
+    if (frames <= 0) return false;
+
+    AnalysisResult res;
+    res.duration = tr.duration();
+    res.bucketSamples = kBucketSamples;
+    res.bucketCount = static_cast<uint32_t>((frames + kBucketSamples - 1) / kBucketSamples);
+
+    // --- Pass 1: waveform buckets and a decimated mono signal -----------
+    //
+    // Two one-pole lowpasses split the signal into bass / mid / treble.
+    // Coefficients from the standard RC mapping at 200 Hz and 2 kHz.
+    const double a1 = 1.0 - std::exp(-2.0 * M_PI * 200.0 / rate);
+    const double a2 = 1.0 - std::exp(-2.0 * M_PI * 2000.0 / rate);
+    double lp1 = 0.0, lp2 = 0.0;
+
+    std::vector<uint8_t> wave(static_cast<size_t>(res.bucketCount) * 4, 0);
+    std::vector<float> mono;
+    mono.reserve(static_cast<size_t>(frames / kDecim) + 8);
+
+    double peak = 0.0;
+    double accLow = 0.0, accMid = 0.0, accHigh = 0.0, accPeak = 0.0;
+    uint32_t bucket = 0;
+    int inBucket = 0;
+    double decimAcc = 0.0;
+    int decimCount = 0;
+
+    for (int64_t f = 0; f < frames; f++) {
+        const int16_t* s = tr.at(f);
+        const double l = s[0] / 32768.0;
+        const double r = s[1] / 32768.0;
+        const double m = 0.5 * (l + r);
+
+        const double amag = std::fabs(m);
+        if (amag > peak) peak = amag;
+        if (amag > accPeak) accPeak = amag;
+
+        lp1 += a1 * (m - lp1);
+        lp2 += a2 * (m - lp2);
+        const double low = lp1;
+        const double mid = lp2 - lp1;
+        const double high = m - lp2;
+
+        accLow += low * low;
+        accMid += mid * mid;
+        accHigh += high * high;
+
+        decimAcc += m;
+        if (++decimCount == kDecim) {
+            mono.push_back(static_cast<float>(decimAcc / kDecim));
+            decimAcc = 0.0;
+            decimCount = 0;
+        }
+
+        if (++inBucket == static_cast<int>(kBucketSamples) || f == frames - 1) {
+            if (bucket < res.bucketCount) {
+                auto q = [](double v) {
+                    // sqrt compresses the range so quiet detail stays visible.
+                    const double x = std::sqrt(std::min(1.0, std::max(0.0, v)));
+                    return static_cast<uint8_t>(std::lround(x * 255.0));
+                };
+                const double n = inBucket;
+                wave[bucket * 4 + 0] = q(accPeak);
+                wave[bucket * 4 + 1] = q(std::sqrt(accLow / n) * 3.0);
+                wave[bucket * 4 + 2] = q(std::sqrt(accMid / n) * 6.0);
+                wave[bucket * 4 + 3] = q(std::sqrt(accHigh / n) * 10.0);
+            }
+            bucket++;
+            inBucket = 0;
+            accLow = accMid = accHigh = accPeak = 0.0;
+        }
+    }
+    res.peak = peak;
+
+    // --- Pass 2: spectral flux onset function ---------------------------
+    const double frameRate = static_cast<double>(rate) / kDecim / kHop;
+    std::vector<float> flux;
+    std::vector<float> prevMag(kFftSize / 2, 0.0f);
+    std::vector<std::complex<float>> buf(kFftSize);
+
+    std::vector<float> window(kFftSize);
+    for (int i = 0; i < kFftSize; i++) {
+        window[i] = 0.5f * (1.0f - std::cos(2.0f * static_cast<float>(M_PI) * i / (kFftSize - 1)));
+    }
+
+    for (size_t pos = 0; pos + kFftSize <= mono.size(); pos += kHop) {
+        for (int i = 0; i < kFftSize; i++) {
+            buf[i] = std::complex<float>(mono[pos + i] * window[i], 0.0f);
+        }
+        fft(buf);
+
+        float sum = 0.0f;
+        for (int i = 0; i < kFftSize / 2; i++) {
+            const float mag = std::abs(buf[i]);
+            const float d = mag - prevMag[i];
+            if (d > 0.0f) sum += d;  // half-wave rectified: onsets only
+            prevMag[i] = mag;
+        }
+        flux.push_back(sum);
+    }
+
+    if (flux.size() < 64) {
+        if (out) *out = res;
+        return true;  // too short to find a tempo, but the waveform is valid
+    }
+
+    // Subtract a moving average so a loud section does not dominate.
+    {
+        const int w = 16;
+        std::vector<float> smoothed(flux.size(), 0.0f);
+        for (size_t i = 0; i < flux.size(); i++) {
+            float sum = 0.0f;
+            int n = 0;
+            for (int k = -w; k <= w; k++) {
+                const long j = static_cast<long>(i) + k;
+                if (j < 0 || j >= static_cast<long>(flux.size())) continue;
+                sum += flux[j];
+                n++;
+            }
+            smoothed[i] = std::max(0.0f, flux[i] - sum / n);
+        }
+        flux.swap(smoothed);
+    }
+
+    // --- Autocorrelation over plausible beat periods ---------------------
+    const double minBpm = 70.0, maxBpm = 190.0;
+    const int minLag = static_cast<int>(std::floor(60.0 * frameRate / maxBpm));
+    const int maxLag = static_cast<int>(std::ceil(60.0 * frameRate / minBpm));
+
+    double bestScore = -1.0;
+    int bestLag = 0;
+    for (int lag = std::max(2, minLag); lag <= maxLag && lag < static_cast<int>(flux.size() / 2);
+         lag++) {
+        double sum = 0.0;
+        for (size_t i = 0; i + lag < flux.size(); i++) {
+            sum += static_cast<double>(flux[i]) * flux[i + lag];
+        }
+        sum /= (flux.size() - lag);
+        if (sum > bestScore) {
+            bestScore = sum;
+            bestLag = lag;
+        }
+    }
+
+    if (bestLag > 0) {
+        // Autocorrelation happily locks onto half or double time. Score the
+        // implied grids and prefer the candidate that lands in the range a
+        // DJ would actually call the tempo.
+        double bestBpm = 60.0 * frameRate / bestLag;
+        double candidates[3] = {bestBpm, bestBpm * 2.0, bestBpm * 0.5};
+        double chosen = bestBpm;
+        double chosenScore = -1.0;
+        int chosenPhase = 0;
+
+        for (double c : candidates) {
+            if (c < 60.0 || c > 200.0) continue;
+            const double period = 60.0 * frameRate / c;
+            int phase = 0;
+            double sc = gridScore(flux, period, &phase);
+            // Mild preference for the 85-175 range where most dance music sits.
+            if (c >= 85.0 && c <= 175.0) sc *= 1.15;
+            if (sc > chosenScore) {
+                chosenScore = sc;
+                chosen = c;
+                chosenPhase = phase;
+            }
+        }
+
+        res.bpm = chosen;
+        res.firstBeat = chosenPhase / frameRate + (kFftSize * 0.5) / (double(rate) / kDecim);
+        // Keep the grid anchor inside the first bar.
+        const double beatLen = 60.0 / res.bpm;
+        while (res.firstBeat >= beatLen) res.firstBeat -= beatLen;
+        if (res.firstBeat < 0.0) res.firstBeat = 0.0;
+    }
+
+    // --- Write the waveform sidecar --------------------------------------
+    if (FILE* fp = fopen(waveformPath.c_str(), "wb")) {
+        const uint32_t header[5] = {0x46575454u /* "TTWF" */, 1u, kBucketSamples, res.bucketCount,
+                                    rate};
+        fwrite(header, sizeof(uint32_t), 5, fp);
+        fwrite(wave.data(), 1, wave.size(), fp);
+        fclose(fp);
+    }
+
+    LOGI("analysis: %.1f BPM, first beat %.3fs, peak %.2f, %u buckets", res.bpm, res.firstBeat,
+         res.peak, res.bucketCount);
+
+    if (out) *out = res;
+    return true;
+}
+
+}  // namespace tt

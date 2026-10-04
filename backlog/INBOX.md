@@ -1,0 +1,54 @@
+# Inbox
+
+Unticketed findings. Agents append one line each: `- [from <ID>] <file:line> <what>`.
+Every so often, ask a strong model to "turn the INBOX items worth doing into
+tickets using the template in backlog/README.md" — that is the PM step; the
+implementation stays with cheap models.
+
+## From the 2026-10-04 audit (not verified line-by-line — confirm the premise before ticketing)
+
+**Timecode / analysis**
+- `timecode.cpp` zero-crossing tracker: the `v - zero` update may overflow int32 on a clipped/very hot input (trim cranked up) and drift the zero estimate → lock lost while clipping. Compute in double/int64.
+- `analysis.cpp`: half-tempo bias for 170-175 BPM (gridScore averages per phase; 85-175 bonus covers both 87 and 174). Score on-beat minus off-beat contrast. Re-check after T-008.
+- `analysis.cpp`: silence/beatless tracks report a confident ~187-191 BPM; should report 0.
+- `analysis.cpp`: tracks under ~0.7 s return before writing the waveform.
+- `analysis.cpp`: whole mono buffer in memory; a 1-hour mix may fail on a 32-bit process. Stream the FFT.
+- `analysis.cpp`: `std::abs(complex)` → `hypotf` per bin; `sqrtf(re*re+im*im)` + precomputed twiddles could make analysis 3-4x faster (estimate).
+
+**Engine / player**
+- `player.cpp` ABS retarget (xwax formula) can give a huge or negative sync pitch near scratch direction changes — clamp it.
+- `player.cpp`: stopped decks and an idle preview still run full cubic interpolation at zero volume every block — memset fast path saves USB-thread CPU.
+- `player.cpp`: double→int64 frame-index conversions are library calls on armv7 (`__aeabi_d2lz`); int32 indices would be cheaper.
+- `player.cpp`: tiny loop + far seek spins the wrap loop many iterations; seeking past an active loop snaps back into it.
+- README says beat JUMP cannot work in ABS because the offset is re-derived each block, but `cueTo` works in ABS through the same offset — JUMP could probably be enabled in ABS. (Product call for Adrian.)
+- `track.cpp`: `MAP_POPULATE` does not pin pages; under memory pressure, needle-drop targets can be evicted → major fault on the USB thread. Idea: `mlock` with fallback, plus a `getrusage` major-fault counter on the USB thread to test it. Hardware measurement first.
+
+**caiaq / devices**
+- Pin the USB thread to the big (A73) cores — hypothesis, measure first.
+- `caiaq.cpp`: periodic `LOGI` every 5 s from the USB thread (logd socket write) — gate behind a debug flag.
+- `caiaq.cpp`: `start()` returns true before URBs are submitted; a failed input-URB resubmit deactivates that slot permanently (enough of them → silent stall while "connected"). Watchdog idea. High risk — needs Opus + hardware.
+- `caiaq.cpp`: `awaitReply` retries can stretch a timeout to 4x.
+- `caiaq.cpp`: `error_` (std::string) written on the USB thread, read from UI (start-failure path only).
+- `aaudio_device.cpp`: engine reads `dev->sampleRate()` before `start()` opens the stream; a different negotiated rate would be missed.
+
+**Library / import**
+- `Library.kt` `onUpgrade`: `LIKE` with an unescaped prefix (`_` is a wildcard).
+- `Scanner.kt`: `METADATA_KEY_SAMPLERATE` is API 31+, so on the tablet (API 30) every file reads 44100 until decoded (harmless extra upsert).
+- `TrackDecoder.kt`: HE-AAC/SBR output rate can differ from the extractor's — read the rate on output-format change. 24/32-bit integer PCM is assumed 16-bit.
+- PCM cache budget is a fixed 8 GB; on a 32 GB tablet that can exceed free space → decode fails with ENOSPC. Derive from free space.
+- rekordbox TreeResolver: N+1 DocumentFile queries per directory; one `DocumentsContract` children query with display names, plus NFC normalisation (Mac-prepared sticks), would be faster and more robust. Same idea for `Scanner`'s walk.
+- rekordbox re-import overwrites user-edited cues/grids with the stick's values (design question).
+- rekordbox progress callback launches a Main coroutine per track — throttle to ~10/s.
+
+**UI**
+- SetupSheet: choosing an Android-audio input resets the output to the first device.
+- Source/Crate delete: the "confirm" state never times out — a second tap minutes later deletes.
+- LOAD onto a playing deck has no guard (Serato/Traktor lock playing decks) — product call.
+- SET 1 sits beside RECUE/TAP with no undo — a mis-tap overwrites the grid mid-set. Long-press or undo?
+- Scrolling waveform moves in 33 ms steps on a 60 Hz display (judder); interpolate the playhead with the frame clock.
+- `formatTime` uses `String.format` ~800×/s across both decks.
+
+**Build**
+- `c++_static` instead of `c++_shared` would shrink the APK by ~2 MB (only one native library).
+- Debug APKs built from Android Studio may contain arm64 only (ABI injection) and will not install on the SM-T510.
+- No app icon in the manifest.
