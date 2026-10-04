@@ -64,6 +64,11 @@ void Player::syncToTimecode() {
         return;
     }
 
+    // Back in the playable zone: restore confidence in position tracking.
+    if (timecode != -1 && static_cast<uint32_t>(timecode) <= timecoder_->safe()) {
+        timecodeDisconnected_ = false;
+    }
+
     pitch_ = timecoder_->pitch();
 
     if (timecode == -1 || mode_ == DeckMode::Relative) {

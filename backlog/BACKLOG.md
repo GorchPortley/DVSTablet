@@ -76,7 +76,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 |---|---|---|---|---|---|---|---|---|
 | 35 | [T-033](tickets/T-033-remove-unused-dependencies.md) | Remove unused heavy dependencies | P3 | XS | haiku | no | W-02 | DONE |
 | 36 | [T-035](tickets/T-035-library-indices-and-delete-source.md) | DB indices; deleteSource deletes while iterating | P3 | S | sonnet | no | T-011 | DONE |
-| 37 | [T-032](tickets/T-032-no-signal-stuck-after-runout.md) | "Not locked" stuck after the run-out | P3 | XS | haiku | yes | W-01 | TODO |
+| 37 | [T-032](tickets/T-032-no-signal-stuck-after-runout.md) | "Not locked" stuck after the run-out | P3 | XS | haiku | yes | W-01 | NEEDS-HW-TEST |
 | 38 | [T-028](tickets/T-028-capture-buffer-race.md) | Diagnostic capture can write into freed memory | P3 | S | sonnet | yes | T-001 | TODO |
 | 39 | [T-029](tickets/T-029-aaudio-robustness.md) | Android-audio path: disconnect detection, callback allocation | P3 | S | sonnet | no | T-017 | TODO |
 | 40 | [T-030](tickets/T-030-request-record-audio-permission.md) | Request RECORD_AUDIO for Android-audio input | P3 | S | haiku | no | W-01 | TODO |

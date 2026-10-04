@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P3 | XS | haiku | low | yes | W-01 |
+| NEEDS-HW-TEST | P3 | XS | haiku | low | yes | W-01 |
 
 **Files you may touch:** `app/src/main/cpp/player.cpp`.
 
@@ -27,3 +27,9 @@ track is loaded, so the UI keeps reporting no lock.
 
 ## Hardware test (Adrian)
 1. ABS mode: drop the needle into the run-out, then back into the record. The lock indicator returns within a second.
+
+## Implementation notes (2026-10-04, haiku)
+- Files changed: app/src/main/cpp/player.cpp
+- Build: BUILD SUCCESSFUL
+- Tests: 29 passed
+- Deviations from the ticket: none
