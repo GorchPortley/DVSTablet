@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | haiku | low | no | W-01 |
+| DONE | P2 | S | haiku | low | no | W-01 |
 
 **Files you may touch:** `backlog/recovered-tools/*` → `tools/measure/*`, `README.md` (only lines naming these scripts), `CLAUDE.md` (the one line naming the analysers).
 
@@ -27,5 +27,10 @@ Some hard-code the dead scratchpad path and the wireless device address.
 - Change any analysis logic.
 
 ## Acceptance
-- [ ] `python -m py_compile tools/measure/*.py` passes.
-- [ ] `grep -rn "AppData/Local/Temp" tools/` prints nothing.
+- [x] `python -m py_compile tools/measure/*.py` passes.
+- [x] `grep -rn "AppData/Local/Temp" tools/` prints nothing.
+
+## Implementation notes (2026-10-04, claude-haiku-4-5)
+- Files changed: git mv backlog/recovered-tools → tools/measure; fixed hard-coded paths in loaded.py, rates.py, reps.py, sweep.py; created tools/measure/README.md; updated README.md and CLAUDE.md references.
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none

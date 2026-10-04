@@ -10,12 +10,11 @@ Captures are taken at the device rate, so the analysis is told the rate;
 otherwise events/s is scaled by the ratio and the comparison is invalid.
 """
 import subprocess, io, contextlib
+from pathlib import Path
 import drive as d
 import phase
 
-S = ("C:/Users/Adrian/AppData/Local/Temp/claude/"
-     "C--Users-Adrian-Documents-Projects-DVSTablet/"
-     "e65e24f8-8262-407d-a6c1-f99b0d27285f/scratchpad/")
+S = Path(__file__).parent
 
 # chip label -> actual rate
 RATES = [("44.1k", 44100), ("48.0k", 48000), ("96k", 96000)]
@@ -60,7 +59,7 @@ if __name__ == "__main__":
             if not d.capture():
                 print(f"  {label} rep {r}: capture failed", flush=True)
                 continue
-            f = S + f"rate{hz}_r{r}.raw"
+            f = S / f"rate{hz}_r{r}.raw"
             d.pull(f)
             ev, pct = events(f, hz)
             if ev is not None:

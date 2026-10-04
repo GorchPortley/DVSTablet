@@ -221,7 +221,7 @@ Patch an output back to an input, play the 440 Hz diagnostic tone, capture
 that pair, then measure **phase continuity** of the returned sine. Lost or
 re-sent samples step the carrier phase by `samples * omega`, so the count
 is exact, and gain, DC offset and noise in the analog path do not affect
-it. `scratchpad/phase.py` does this; `spec.py` reads the carrier
+it. `tools/measure/phase.py` does this; `tools/measure/spec.py` reads the carrier
 frequency by Goertzel scan, which is the rate check - a zero-crossing
 estimate is skewed by the very glitches being measured and will report a
 rate error that is not there.
@@ -452,7 +452,7 @@ correctly, and the beat grid comes out at 128.00 BPM with 0.469 s spacing,
 which is exactly 60/128. The cue path has no public fixture to test against -
 none of the sample sticks carry cue points - so it is covered by a
 round-trip test that builds PCOB and PCO2 sections from the specification
-and reads them back (`scratchpad/cuetest.py`). It has not yet been run
+and reads them back (`tools/measure/cuetest.py`). It has not yet been run
 against a real stick with cues on it.
 
 ## Setup

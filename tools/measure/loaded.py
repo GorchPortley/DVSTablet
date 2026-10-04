@@ -6,12 +6,11 @@ the engine is rendering two tracks while the diagnostic tone (applied
 after the decks, so the load is preserved) provides the measured signal.
 """
 import subprocess, io, contextlib, time
+from pathlib import Path
 import drive as d
 import phase
 
-S = ("C:/Users/Adrian/AppData/Local/Temp/claude/"
-     "C--Users-Adrian-Documents-Projects-DVSTablet/"
-     "e65e24f8-8262-407d-a6c1-f99b0d27285f/scratchpad/")
+S = Path(__file__).parent
 
 RATES = [("96k", 96000), ("44.1k", 44100), ("96k", 96000)]  # repeat 96k last
 REPS = 3
@@ -78,7 +77,7 @@ if __name__ == "__main__":
             if not d.capture():
                 print(f"  {label} rep {r}: capture failed", flush=True)
                 continue
-            f = S + f"load{hz}_r{r}.raw"
+            f = S / f"load{hz}_r{r}.raw"
             d.pull(f)
             ev, pct = events(f, hz)
             if ev is not None:

@@ -26,11 +26,11 @@ measurements; read the relevant section before changing behaviour it describes.
 - Use `python tools/tt.py` for adb work.
 - Prefer `uiautomator dump` text over screenshots (each screenshot read costs
   1-2k tokens and stays in context). Never tap blind coordinates — resolve
-  labels from a fresh dump (`backlog/recovered-tools/drive.py` does this).
+  labels from a fresh dump (`tools/measure/drive.py` does this).
 - Logcat tag for everything: `TurnTablet` (`logcat -d -s TurnTablet:*`). Crash
   buffer: `logcat -d -b crash`. Package `com.turntablet.dvs`.
 - Capture file (Setup → diagnostics): `/storage/emulated/0/Android/data/com.turntablet.dvs/files/capture.raw`
-  (float32 stereo LE). Analysers: `backlog/recovered-tools/` (until W-05 moves them to `tools/measure/`).
+  (float32 stereo LE). Analysers: `tools/measure/`.
 
 ## Build
 Use `powershell -ExecutionPolicy Bypass -File tools/build.ps1` (or add `-Variant debug` for debug

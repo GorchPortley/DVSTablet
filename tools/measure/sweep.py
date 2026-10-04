@@ -1,7 +1,8 @@
 import subprocess, sys, time
+from pathlib import Path
 import drive as d
 
-S = "C:/Users/Adrian/AppData/Local/Temp/claude/C--Users-Adrian-Documents-Projects-DVSTablet/e65e24f8-8262-407d-a6c1-f99b0d27285f/scratchpad/"
+S = Path(__file__).parent
 
 # (label, rate, buffer, block, queue)
 CONFIGS = [
@@ -38,7 +39,7 @@ def run(name, rate, buf, blk, q):
     if not ok:
         print(f"{name}: CAPTURE FAILED")
         return
-    d.pull(S + name + ".raw")
+    d.pull(str(S / (name + ".raw")))
     print(f"### {name}")
     if st:
         print("    " + st.split("TurnTablet: ")[-1])

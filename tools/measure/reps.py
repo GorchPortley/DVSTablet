@@ -2,12 +2,11 @@
 mistaken for an effect. Identical configs have measured anywhere from 2.0
 to 7.0 events/s, so a single capture cannot rank two settings."""
 import subprocess, sys
+from pathlib import Path
 import drive as d
 import phase
 
-S = ("C:/Users/Adrian/AppData/Local/Temp/claude/"
-     "C--Users-Adrian-Documents-Projects-DVSTablet/"
-     "e65e24f8-8262-407d-a6c1-f99b0d27285f/scratchpad/")
+S = Path(__file__).parent
 
 BLOCKS = ["32", "64", "128", "256"]
 REPS = 3
@@ -42,7 +41,7 @@ if __name__ == "__main__":
             if not d.capture():
                 print(f"blk{blk} rep{r}: capture failed")
                 continue
-            f = S + f"blk{blk}_r{r}.raw"
+            f = S / f"blk{blk}_r{r}.raw"
             d.pull(f)
             e = events(f)
             if e is not None:
