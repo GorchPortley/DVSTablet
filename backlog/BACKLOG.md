@@ -32,7 +32,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 ## Wave 2 — the things you notice while DJing
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 9 | [T-007](tickets/T-007-stale-gesture-callbacks.md) | Hold-to-clear cue and tap-to-seek use stale callbacks | P1 | XS | sonnet | no | W-01 | TODO |
+| 9 | [T-007](tickets/T-007-stale-gesture-callbacks.md) | Hold-to-clear cue and tap-to-seek use stale callbacks | P1 | XS | sonnet | no | W-01 | DONE |
 | 10 | [T-006](tickets/T-006-regenerate-missing-waveforms.md) | rekordbox tracks never get a waveform; evicted tracks lose theirs | P1 | S | sonnet | no | T-003 | TODO |
 | 11 | [T-008](tickets/T-008-bpm-fractional-lag.md) | Detected BPM snaps to a coarse lattice | P1 | M | sonnet | tab | W-01 | TODO |
 | 12 | [T-014](tickets/T-014-rescan-skip-pioneer-and-hidden-dirs.md) | Library rescan walks rekordbox's ANLZ folders | P1 | XS | haiku | no | W-01 | TODO |

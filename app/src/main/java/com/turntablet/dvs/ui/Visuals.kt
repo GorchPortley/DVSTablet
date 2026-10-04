@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -161,14 +163,17 @@ fun OverviewWaveform(
     modifier: Modifier = Modifier,
     onSeek: ((Double) -> Unit)? = null,
 ) {
+    // onSeek is a fresh lambda on every poll; key the detector on whether it
+    // exists, not on its identity, and call through the latest one.
+    val seek by rememberUpdatedState(onSeek)
     Box(
         modifier = modifier
             .background(Palette.PanelHigh)
-            .pointerInput(deck.duration, onSeek) {
+            .pointerInput(deck.duration, onSeek != null) {
                 if (onSeek != null) {
                     detectTapGestures { offset ->
                         if (deck.duration > 0) {
-                            onSeek(deck.duration * (offset.x / size.width).toDouble())
+                            seek?.invoke(deck.duration * (offset.x / size.width).toDouble())
                         }
                     }
                 }

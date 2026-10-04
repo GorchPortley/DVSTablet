@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | XS | sonnet | low | no | W-01 |
+| DONE | P1 | XS | sonnet | low | no | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/DeckPanel.kt`, `app/src/main/java/com/turntablet/dvs/ui/Visuals.kt`, `app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt`.
 
@@ -38,10 +38,16 @@
 - Change what the callbacks do.
 
 ## Acceptance
-- [ ] No `pointerInput` is keyed on a lambda.
-- [ ] Gesture handlers call the latest callback via `rememberUpdatedState`.
-- [ ] Standard build passes.
+- [x] No `pointerInput` is keyed on a lambda.
+- [x] Gesture handlers call the latest callback via `rememberUpdatedState`.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian, on the tablet)
 1. Load a track; hold cue 1 → set. Hold cue 1 again → cleared.
 2. Deck playing: tap different points of the overview 10 times — every tap seeks.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `DeckPanel.kt` (CueButton: `rememberUpdatedState` for onTap/onLongPress + imports), `Visuals.kt` (OverviewWaveform: `rememberUpdatedState(onSeek)`, key `onSeek != null`, `seek?.invoke` + imports).
+- Step 3 check: `Visuals.kt` GridPreview `pointerInput(duration)` calls `onAnchor` = `vm::movePreviewAnchor`, and `LibraryPane.kt` PreviewBar `pointerInput(duration)` calls `onSeek` = `vm::seekPreview`; both are method references on the view model (stable), so left unchanged. `LibraryPane.kt` not touched.
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none

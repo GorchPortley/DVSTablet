@@ -18,6 +18,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -369,13 +371,17 @@ private fun CueButton(
     onLongPress: (Int) -> Unit,
 ) {
     val set = position >= 0
+    // The gesture coroutine outlives recompositions; call through the latest
+    // callbacks, not the ones captured when the button first appeared.
+    val tap by rememberUpdatedState(onTap)
+    val long by rememberUpdatedState(onLongPress)
     Box(
         modifier = modifier
             .height(42.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (set) accent.copy(alpha = 0.25f) else Palette.PanelHigh)
             .border(1.dp, if (set) accent else Palette.Border, RoundedCornerShape(6.dp))
-            .pointerInputCue(index, onTap, onLongPress),
+            .pointerInputCue(index, { tap(it) }, { long(it) }),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
