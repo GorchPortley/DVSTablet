@@ -495,6 +495,10 @@ gradle :app:assembleRelease
 Requires Android SDK 37, NDK 27, CMake 4.1. The release APK is signed with
 the debug key — fine for sideloading, not for distribution.
 
+Builds are signed with `%USERPROFILE%\.android\debug.keystore`; a backup is in
+`Dropbox\TurnTablet-signing\`. On a new PC, restore it before building or the
+tablet will refuse the update.
+
 ## Layout
 
 ```

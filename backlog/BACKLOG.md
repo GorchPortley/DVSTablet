@@ -16,7 +16,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 |---|---|---|---|---|---|---|---|---|
 | 1 | [W-01](tickets/W-01-put-project-under-git.md) | Put the project under git | P0 | XS | haiku | no | — | DONE |
 | 2 | [W-02](tickets/W-02-build-script-and-gradle-wrapper.md) | One-command build script + Gradle wrapper | P0 | S | haiku | no | W-01 | DONE |
-| 3 | [T-027](tickets/T-027-back-up-signing-key.md) | Back up the signing key | P2 | XS | haiku | no | — | TODO |
+| 3 | [T-027](tickets/T-027-back-up-signing-key.md) | Back up the signing key | P2 | XS | haiku | no | — | DONE |
 
 ## Wave 1 — crashes and data loss
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |

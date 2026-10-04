@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | XS | haiku | low | no | — |
+| DONE | P2 | XS | haiku | low | no | — |
 
 **Files you may touch:** `README.md` (Building section only). Copies a file into Dropbox.
 
@@ -26,4 +26,11 @@ which deletes the library database, cues, grids, crates and folder permissions.
 - Create a new keystore or change the signing config (that forces an uninstall).
 
 ## Acceptance
-- [ ] The backup exists and is byte-identical (`cmp` or file hash).
+- [x] The backup exists and is byte-identical (`cmp` or file hash).
+
+## Implementation notes (2026-10-04, Haiku 4.5)
+- Files changed: README.md (Building section)
+- Backup copied to: C:\Users\Adrian\Dropbox\TurnTablet-signing\debug.keystore
+- Verified byte-identical: SHA256 16568F0D08FED1945E8F916E520B2B0E32FDA58C9746C807FDB6B509DAE9F65F
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none
