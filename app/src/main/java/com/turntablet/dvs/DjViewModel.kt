@@ -290,6 +290,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         lastNiDevice?.let { connectNativeInstruments(context, it) }
     }
 
+    /**
+     * Every coroutine that starts or stops the audio device (and opens or
+     * closes the USB fd it uses) runs here, one at a time, so two connects
+     * or a connect and a disconnect can never interleave.
+     */
+    private val deviceDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     /** Opens a Native Instruments interface, asking for USB permission first. */
     fun connectNativeInstruments(context: Context, device: UsbDevice, rate: Int = sampleRate) {
         lastNiDevice = device
@@ -298,7 +305,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 audio = audio.copy(connected = false, error = "USB permission denied")
                 return@requestPermission
             }
-            viewModelScope.launch(Dispatchers.IO) {
+            viewModelScope.launch(deviceDispatcher) {
                 // Stop the running stream *before* the old descriptor is
                 // closed. openFd() closes any previous connection, and the
                 // streaming thread is still issuing ioctls on that fd until
@@ -321,16 +328,18 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Falls back to Android's own audio stack (built-in, or a class-compliant interface). */
     fun connectAndroidAudio(outId: Int, inId: Int, rate: Int = 48000) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(deviceDispatcher) {
             val ok = NativeEngine.nativeStartAAudio(outId, inId, rate)
             withContext(Dispatchers.Main) { refreshAudioStatus(ok) }
         }
     }
 
     fun disconnectAudio() {
-        NativeEngine.nativeStopDevice()
-        UsbAudio.closeConnection()
-        audio = AudioStatus()
+        viewModelScope.launch(deviceDispatcher) {
+            NativeEngine.nativeStopDevice()
+            UsbAudio.closeConnection()
+            withContext(Dispatchers.Main) { audio = AudioStatus() }
+        }
     }
 
     private fun refreshAudioStatus(ok: Boolean) {

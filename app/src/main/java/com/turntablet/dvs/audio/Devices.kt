@@ -95,9 +95,18 @@ object UsbAudio {
         return um.hasPermission(device)
     }
 
+    /** A permission request that is on screen; only its newest callback is kept. */
+    private class PendingPermission(val context: Context, @Volatile var onResult: (Boolean) -> Unit) {
+        var receiver: BroadcastReceiver? = null
+    }
+
+    private val pendingPermissions = HashMap<String, PendingPermission>()
+
     /**
      * Asks the user for access. [onResult] is called with whether it was
      * granted; Android shows its own dialog, we cannot grant this ourselves.
+     * Asking again while a request for the same device is still open does not
+     * register a second receiver; it just replaces the callback.
      */
     fun requestPermission(context: Context, device: UsbDevice, onResult: (Boolean) -> Unit) {
         val um = context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -106,14 +115,35 @@ object UsbAudio {
             return
         }
 
+        val key = device.deviceName
+        synchronized(pendingPermissions) {
+            val existing = pendingPermissions[key]
+            if (existing != null) {
+                if (existing.context === context) {
+                    existing.onResult = onResult
+                    return
+                }
+                // Registered through another context (the old activity is
+                // gone), so its receiver is dead: drop it and ask afresh.
+                existing.receiver?.let { r -> runCatching { existing.context.unregisterReceiver(r) } }
+                pendingPermissions.remove(key)
+            }
+        }
+
+        val pending = PendingPermission(context, onResult)
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, intent: Intent) {
                 if (intent.action != ACTION_PERMISSION) return
                 val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                 runCatching { context.unregisterReceiver(this) }
-                onResult(granted)
+                synchronized(pendingPermissions) {
+                    if (pendingPermissions[key] === pending) pendingPermissions.remove(key)
+                }
+                pending.onResult(granted)
             }
         }
+        pending.receiver = receiver
+        synchronized(pendingPermissions) { pendingPermissions[key] = pending }
         ContextCompat.registerReceiver(
             context,
             receiver,

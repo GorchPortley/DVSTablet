@@ -23,7 +23,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 |---|---|---|---|---|---|---|---|---|
 | 4 | [T-005](tickets/T-005-rescan-wipes-musical-key.md) | Re-scanning a folder erases imported musical keys | P0 | XS | haiku | no | W-01 | DONE |
 | 5 | [T-003](tickets/T-003-atomic-pcm-decode.md) | Half-decoded track can be loaded/analysed as complete | P0 | S | sonnet | no | W-01 | DONE |
-| 6 | [T-001](tickets/T-001-serialize-audio-device-lifecycle.md) | Serialize audio-device start/stop across threads | P0 | M | sonnet | yes | W-01 | TODO |
+| 6 | [T-001](tickets/T-001-serialize-audio-device-lifecycle.md) | Serialize audio-device start/stop across threads | P0 | M | sonnet | yes | W-01 | NEEDS-HW-TEST |
 | 7 | [T-004](tickets/T-004-serialize-track-loads-per-deck.md) | Two loads onto one deck can race | P0 | S | sonnet | no | T-001 | TODO |
 | 8 | [T-002](tickets/T-002-timecode-format-change-race.md) | Timecode format/phono change while streaming can crash | P0 | M | sonnet | yes | T-001 | TODO |
 

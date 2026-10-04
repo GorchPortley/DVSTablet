@@ -37,6 +37,8 @@ public:
     bool startDevice(std::unique_ptr<AudioDevice> dev);
     void stopDevice();
     AudioDevice* device() { return device_.get(); }
+    // Why the last startDevice() failed; outlives the destroyed device.
+    const std::string& lastStartError() const { return lastStartError_; }
 
     Player& deck(int i) { return decks_[clampDeck(i)]; }
     Timecoder& timecoder(int i) { return timecoders_[clampDeck(i)]; }
@@ -147,6 +149,7 @@ private:
     bool phono_ = false;
 
     std::unique_ptr<AudioDevice> device_;
+    std::string lastStartError_;
 
     // Scratch buffers sized at init; never resized on the audio thread.
     std::vector<float> deckIn_, deckOut_;

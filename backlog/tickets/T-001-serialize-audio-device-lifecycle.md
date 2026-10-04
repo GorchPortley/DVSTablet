@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P0 | M | sonnet | medium | yes | W-01 |
+| NEEDS-HW-TEST | P0 | M | sonnet | medium | yes | W-01 |
 
 **Files you may touch:** `app/src/main/cpp/jni_bridge.cpp`, `app/src/main/cpp/engine.cpp`, `app/src/main/cpp/engine.h`, `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/audio/Devices.kt`.
 
@@ -56,9 +56,9 @@ may then read the error from the destroyed device.
 - Change caiaq streaming logic or connection parameters.
 
 ## Acceptance
-- [ ] Every JNI function listed in step 1 holds `g_lifecycle`.
-- [ ] No `nativeStart*`/`nativeStopDevice` call remains outside `deviceDispatcher` except in `onCleared()`.
-- [ ] Standard build passes.
+- [x] Every JNI function listed in step 1 holds `g_lifecycle`.
+- [x] No `nativeStart*`/`nativeStopDevice` call remains outside `deviceDispatcher` except in `onCleared()`.
+- [x] Standard build passes.
 
 ## Verify
 - `grep -n "g_lifecycle" app/src/main/cpp/jni_bridge.cpp` shows one lock per listed function.
@@ -68,3 +68,9 @@ may then read the error from the destroyed device.
 1. Connect the Audio 8 DJ, play a track on deck 1.
 2. In Setup, tap through sample-rate and buffer chips quickly (5+ taps in 2 s). App must not crash; audio returns within ~2 s.
 3. Tap Disconnect, then the Audio 8 entry twice fast. One permission dialog at most; connects once.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `cpp/jni_bridge.cpp`, `cpp/engine.cpp`, `cpp/engine.h`, `DjViewModel.kt`, `audio/Devices.kt`.
+- Build: BUILD SUCCESSFUL. Smoke test on the tablet (no Audio 8 DJ attached): installed, launched, 6 s, no crash-buffer entries, no TurnTablet errors, process alive.
+- Deviations from the ticket: small additions only. (1) `g_lifecycle` is also taken in `nativeInputChannels` / `nativeOutputChannels` (they read `g_engine.device()` too). (2) Step 2: the engine keeps `lastStartError_`; the two start JNIs copy it into the existing `g_lastError` (replaces the use-after-free `raw->lastError()` read), so `nativeLastError` is unchanged and still also covers caiaq `open()` failures. (3) Step 4: a pending request is keyed by `device.deviceName`; if the pending one was registered through a different `Context` (activity gone, receiver dead) it is dropped and re-requested, otherwise the callback is replaced.
+- Acceptance: native lock covers every JNI that touches the device or `g_lastError`; every `nativeStart*`/`nativeStopDevice` is inside `deviceDispatcher` except `onCleared()`. Concurrency itself is only verifiable on hardware (see Hardware test).

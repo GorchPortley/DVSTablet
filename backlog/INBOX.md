@@ -52,3 +52,5 @@ implementation stays with cheap models.
 - `c++_static` instead of `c++_shared` would shrink the APK by ~2 MB (only one native library).
 - Debug APKs built from Android Studio may contain arm64 only (ABI injection) and will not install on the SM-T510.
 - No app icon in the manifest.
+- [from T-001] DjViewModel.kt `onCleared()` / `UsbAudio.connection` — `connection` is a plain var touched from deviceDispatcher and Main (onCleared); mark it @Volatile or route onCleared through the dispatcher.
+- [from T-001] jni_bridge.cpp `nativeSetTimecodeFormat` — now holds g_lifecycle while building the LUT, so Main's diagnostics poll (`nativeAudioDiagnostics`) can block for that long; revisit if the Setup screen hitches on format change.

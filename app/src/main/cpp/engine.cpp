@@ -56,6 +56,7 @@ bool Engine::setTimecodeFormat(const std::string& name, bool phono) {
 
 bool Engine::startDevice(std::unique_ptr<AudioDevice> dev) {
     stopDevice();
+    lastStartError_.clear();
     if (!dev) return false;
 
     // The device may have negotiated a different rate than we asked for.
@@ -70,6 +71,10 @@ bool Engine::startDevice(std::unique_ptr<AudioDevice> dev) {
 
     device_ = std::move(dev);
     if (!device_->start(this)) {
+        // Keep the reason: the device is destroyed below, and callers read
+        // the error after we return.
+        const char* why = device_->lastError();
+        lastStartError_ = why ? why : "";
         device_.reset();
         return false;
     }

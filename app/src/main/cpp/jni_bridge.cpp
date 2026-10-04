@@ -6,6 +6,7 @@
 #include <jni.h>
 
 #include <memory>
+#include <mutex>
 #include <string>
 
 #include "aaudio_device.h"
@@ -27,6 +28,11 @@ std::string toStd(JNIEnv* env, jstring s) {
 
 std::string g_lastError;
 
+// Serialises device start/stop and everything that reads the device or
+// g_lastError. Taken only from JNI entry points (UI / IO threads); the audio
+// and USB threads never call JNI, so this is never touched on the audio path.
+std::mutex g_lifecycle;
+
 }  // namespace
 
 extern "C" {
@@ -41,11 +47,11 @@ JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_probe(JNIEnv*, jobje
 
 JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartAAudio(
     JNIEnv*, jobject, jint outDeviceId, jint inDeviceId, jint sampleRate) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     auto dev = std::make_unique<tt::AAudioDevice>(outDeviceId, inDeviceId,
                                                   static_cast<unsigned>(sampleRate));
-    tt::AAudioDevice* raw = dev.get();
     if (!g_engine.startDevice(std::move(dev))) {
-        g_lastError = raw->lastError();
+        g_lastError = g_engine.lastStartError();
         return JNI_FALSE;
     }
     g_lastError.clear();
@@ -55,6 +61,7 @@ JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartAAudi
 JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartCaiaq(
     JNIEnv*, jobject, jint fd, jint sampleRate, jint productId, jint alignmentOverride,
     jint outOffsetOverride, jint outQueueDepth, jint bufferFrames, jint blockFrames) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     auto dev = std::make_unique<tt::CaiaqDevice>(fd, static_cast<unsigned>(sampleRate), productId);
     dev->setAlignmentOverride(alignmentOverride);
     dev->setOutputOffsetOverride(outOffsetOverride);
@@ -65,9 +72,8 @@ JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartCaiaq
         g_lastError = dev->lastError();
         return JNI_FALSE;
     }
-    tt::CaiaqDevice* raw = dev.get();
     if (!g_engine.startDevice(std::move(dev))) {
-        g_lastError = raw->lastError();
+        g_lastError = g_engine.lastStartError();
         return JNI_FALSE;
     }
     g_lastError.clear();
@@ -75,17 +81,20 @@ JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartCaiaq
 }
 
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStopDevice(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     g_engine.stopDevice();
 }
 
 JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeDeviceName(JNIEnv* env,
                                                                                 jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     tt::AudioDevice* d = g_engine.device();
     return env->NewStringUTF(d ? d->name() : "");
 }
 
 JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeLastError(JNIEnv* env,
                                                                                jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     tt::AudioDevice* d = g_engine.device();
     if (d && d->lastError() && d->lastError()[0] != '\0') {
         return env->NewStringUTF(d->lastError());
@@ -94,21 +103,25 @@ JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeLastError(J
 }
 
 JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSampleRate(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     return static_cast<jint>(g_engine.sampleRate());
 }
 
 JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeInputChannels(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     tt::AudioDevice* d = g_engine.device();
     return d ? static_cast<jint>(d->inputChannels()) : 0;
 }
 
 JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeOutputChannels(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     tt::AudioDevice* d = g_engine.device();
     return d ? static_cast<jint>(d->outputChannels()) : 0;
 }
 
 JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetTimecodeFormat(
     JNIEnv* env, jobject, jstring name, jboolean phono) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     return g_engine.setTimecodeFormat(toStd(env, name), phono == JNI_TRUE) ? JNI_TRUE : JNI_FALSE;
 }
 
@@ -297,6 +310,7 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetTestTone(JN
 // we have counters for.
 JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeAudioDiagnostics(JNIEnv* env,
                                                                                       jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     tt::AudioDevice* d = g_engine.device();
     auto* caiaq = dynamic_cast<tt::CaiaqDevice*>(d);
     if (!caiaq) return env->NewStringUTF("");
