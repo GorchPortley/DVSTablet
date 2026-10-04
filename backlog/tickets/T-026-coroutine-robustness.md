@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | no | T-003 |
+| DONE | P2 | S | sonnet | low | no | T-003 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`.
 
@@ -26,5 +26,12 @@
    Same pattern for `importRekordbox` (`importJob`).
 
 ## Acceptance
-- [ ] An exception inside any of the four jobs shows a status message instead of crashing.
-- [ ] Standard build passes.
+- [x] An exception inside any of the four jobs shows a status message instead of crashing.
+- [x] Standard build passes.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`.
+- `jobFailed(operation)` returns a `CoroutineExceptionHandler` (log tag `TurnTablet`, then `scanStatus = "<operation> failed: <message>"` on Main); used on purgeUnavailable, analyzePending, importRekordbox, addFolder. Exception path verified by construction only (no runtime test).
+- `purging = false` moved into a `finally` (`NonCancellable + Main`). `analyzeJob` / `importJob` guards added; both bail out if the previous job is still active.
+- Build: BUILD SUCCESSFUL; tools/test.ps1: 29 run, 0 failed.
+- Deviations from the ticket: addFolder's trailing `analyzePending()` moved inside its existing Main block, because the new `analyzeJob` check-then-set must only run on Main (it was called from the IO thread). The handler is a small per-operation factory rather than a single instance so the status text can name the operation.

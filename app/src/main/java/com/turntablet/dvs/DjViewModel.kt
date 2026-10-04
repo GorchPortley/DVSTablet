@@ -26,8 +26,10 @@ import com.turntablet.dvs.data.Source
 import com.turntablet.dvs.data.Scanner
 import com.turntablet.dvs.data.TrackEntry
 import com.turntablet.dvs.data.Waveform
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -190,6 +192,19 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     private val scopeBufs = Array(NUM_DECKS) { FloatArray(SCOPE_POINTS * 2) }
     private var pollJob: Job? = null
     private var prefetchJob: Job? = null
+    private var analyzeJob: Job? = null
+    private var importJob: Job? = null
+
+    /**
+     * Last line of defence for the library jobs: a SQLite or SAF exception
+     * (stick pulled mid-import) becomes a status line instead of a crash.
+     */
+    private fun jobFailed(operation: String) = CoroutineExceptionHandler { _, e ->
+        Log.e("TurnTablet", "$operation failed", e)
+        viewModelScope.launch(Dispatchers.Main) {
+            scanStatus = "$operation failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
 
     init {
         NativeEngine.nativeInit(44100, NUM_DECKS)
@@ -479,56 +494,60 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     fun purgeUnavailable() {
         if (purging) return
         purging = true
-        viewModelScope.launch(Dispatchers.IO) {
-            val all = library.allTracks("added")
-            val resolver = getApplication<Application>().contentResolver
+        viewModelScope.launch(Dispatchers.IO + jobFailed("Purge")) {
+            try {
+                val all = library.allTracks("added")
+                val resolver = getApplication<Application>().contentResolver
 
-            // Work out which sources are actually mounted first. A stick that
-            // is simply unplugged has every one of its tracks unreadable, and
-            // purging those would quietly destroy a whole imported library
-            // that comes back the moment it is plugged in again. Skip them,
-            // and say so - removing a source is the deliberate way to do that.
-            val offline = library.sources().filter { src ->
-                val u = runCatching { Uri.parse(src.uri) }.getOrNull()
-                val root = u?.let {
-                    runCatching { DocumentFile.fromTreeUri(getApplication(), it) }.getOrNull()
-                }
-                root == null || !runCatching { root.canRead() }.getOrDefault(false)
-            }.map { it.id }.toSet()
-            var skipped = 0
-            var gone = 0
-            for ((i, t) in all.withIndex()) {
-                if (t.sourceId in offline) {
-                    skipped++
-                    continue
-                }
-                if (i % 20 == 0) {
-                    withContext(Dispatchers.Main) {
-                        scanStatus = "Checking ${i + 1}/${all.size}..."
+                // Work out which sources are actually mounted first. A stick that
+                // is simply unplugged has every one of its tracks unreadable, and
+                // purging those would quietly destroy a whole imported library
+                // that comes back the moment it is plugged in again. Skip them,
+                // and say so - removing a source is the deliberate way to do that.
+                val offline = library.sources().filter { src ->
+                    val u = runCatching { Uri.parse(src.uri) }.getOrNull()
+                    val root = u?.let {
+                        runCatching { DocumentFile.fromTreeUri(getApplication(), it) }.getOrNull()
+                    }
+                    root == null || !runCatching { root.canRead() }.getOrDefault(false)
+                }.map { it.id }.toSet()
+                var skipped = 0
+                var gone = 0
+                for ((i, t) in all.withIndex()) {
+                    if (t.sourceId in offline) {
+                        skipped++
+                        continue
+                    }
+                    if (i % 20 == 0) {
+                        withContext(Dispatchers.Main) {
+                            scanStatus = "Checking ${i + 1}/${all.size}..."
+                        }
+                    }
+                    val reachable = runCatching {
+                        resolver.openAssetFileDescriptor(Uri.parse(t.uri), "r")?.use { true } ?: false
+                    }.getOrDefault(false)
+                    if (!reachable) {
+                        library.deleteTrack(t.id)
+                        gone++
                     }
                 }
-                val reachable = runCatching {
-                    resolver.openAssetFileDescriptor(Uri.parse(t.uri), "r")?.use { true } ?: false
-                }.getOrDefault(false)
-                if (!reachable) {
-                    library.deleteTrack(t.id)
-                    gone++
-                }
-            }
-            val list = library.sources()
-            val crateList = library.crates()
-            withContext(Dispatchers.Main) {
-                purging = false
-                sources = list
-                crates = crateList
-                scanStatus = buildString {
-                    append(if (gone == 0) "Nothing missing" else "Purged $gone unavailable")
-                    if (skipped > 0) {
-                        append(" - skipped $skipped from ${offline.size} offline source")
-                        if (offline.size != 1) append("s")
+                val list = library.sources()
+                val crateList = library.crates()
+                withContext(Dispatchers.Main) {
+                    sources = list
+                    crates = crateList
+                    scanStatus = buildString {
+                        append(if (gone == 0) "Nothing missing" else "Purged $gone unavailable")
+                        if (skipped > 0) {
+                            append(" - skipped $skipped from ${offline.size} offline source")
+                            if (offline.size != 1) append("s")
+                        }
                     }
+                    refreshLibrary()
                 }
-                refreshLibrary()
+            } finally {
+                // However the pass ends, the button must come back.
+                withContext(NonCancellable + Dispatchers.Main) { purging = false }
             }
         }
     }
@@ -583,7 +602,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      * does something useful.
      */
     fun importRekordbox(context: Context, treeUri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
+        if (importJob?.isActive == true) return
+        importJob = viewModelScope.launch(Dispatchers.IO + jobFailed("rekordbox import")) {
             withContext(Dispatchers.Main) { scanStatus = "Reading rekordbox database..." }
             if (!RekordboxImporter.looksLikeRekordbox(context, treeUri)) {
                 withContext(Dispatchers.Main) {
@@ -627,7 +647,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun addFolder(context: Context, treeUri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + jobFailed("Folder scan")) {
             withContext(Dispatchers.Main) { scanStatus = "Scanning..." }
             val n = Scanner.scanTree(context, treeUri, library) { found, name ->
                 viewModelScope.launch(Dispatchers.Main) { scanStatus = "$found: $name" }
@@ -636,8 +656,9 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 scanStatus = "Added $n tracks"
                 refreshSources()
                 refreshLibrary()
+                // On Main like every other caller: analyzeJob is only touched there.
+                analyzePending()
             }
-            analyzePending()
         }
     }
 
@@ -780,7 +801,10 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun analyzePending() {
-        viewModelScope.launch(Dispatchers.IO) {
+        // A pass is already running: it will not see tracks added after it
+        // started, but pressing ANALYSE again once it ends picks them up.
+        if (analyzeJob?.isActive == true) return
+        analyzeJob = viewModelScope.launch(Dispatchers.IO + jobFailed("Analysis")) {
             val pending = library.unanalyzed()
             for ((i, t) in pending.withIndex()) {
                 withContext(Dispatchers.Main) {
