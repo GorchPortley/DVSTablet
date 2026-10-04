@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P3 | S | sonnet | low | no | T-011 |
+| DONE | P3 | S | sonnet | low | no | T-011 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt`.
 
@@ -25,5 +25,10 @@
 - Change existing upgrade steps.
 
 ## Acceptance
-- [ ] Both indices exist after upgrade; `deleteSource` no longer deletes inside a cursor loop.
-- [ ] Standard build passes.
+- [x] Both indices exist after upgrade; `deleteSource` no longer deletes inside a cursor loop.
+- [x] Standard build passes.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `app/src/main/java/com/turntablet/dvs/data/Library.kt` (DB version 2 -> 3; `createLookupIndices` called from `onCreate` and `onUpgrade` when `oldVersion < 3`, both indices `IF NOT EXISTS`, no tables dropped; `deleteSource` collects ids first, closes cursor, then deletes in `inTransaction`).
+- Build: BUILD SUCCESSFUL; tools/test.ps1: 29 run, 0 failed.
+- Deviations from the ticket: none (indices live in one small private helper shared by `onCreate`/`onUpgrade`).

@@ -56,7 +56,7 @@ data class Source(
  */
 class Library(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 2) {
+    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 3) {
         init {
             // WAL so the UI and analysis keep reading while an import batch commits.
             setWriteAheadLoggingEnabled(true)
@@ -121,6 +121,13 @@ class Library(context: Context) {
                 )
                 """.trimIndent(),
             )
+            createLookupIndices(db)
+        }
+
+        /** Speeds up per-track and per-source deletes; safe to run on any version. */
+        private fun createLookupIndices(db: SQLiteDatabase) {
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_crate_tracks_track ON crate_tracks(track_id)")
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_tracks_source ON tracks(source_id)")
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -142,6 +149,7 @@ class Library(context: Context) {
                     }
                 }
             }
+            if (oldVersion < 3) createLookupIndices(db)
         }
     }
 
@@ -518,15 +526,17 @@ class Library(context: Context) {
     /** Forgets a source and every track that came from it. */
     fun deleteSource(id: Long): Int {
         val a = arrayOf(id.toString())
-        var n = 0
+        // Collect first: deleting from `tracks` while a cursor walks it can
+        // skip rows when the cursor window refills.
+        val ids = ArrayList<Long>()
         db.rawQuery("SELECT id FROM tracks WHERE source_id = ?", a).use { c ->
-            while (c.moveToNext()) {
-                deleteTrack(c.getLong(0))
-                n++
-            }
+            while (c.moveToNext()) ids.add(c.getLong(0))
         }
-        db.delete("folders", "id = ?", a)
-        return n
+        inTransaction {
+            for (tid in ids) deleteTrack(tid)
+            db.delete("folders", "id = ?", a)
+        }
+        return ids.size
     }
 
     fun addFolder(uri: String) {
