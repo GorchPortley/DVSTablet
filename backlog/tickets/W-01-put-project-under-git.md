@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| IN PROGRESS | P0 | XS | haiku | low | no | — |
+| DONE | P0 | XS | haiku | low | no | — |
 
 **Files you may touch:** `.gitignore`, `.gitattributes` (new), git metadata.
 
@@ -32,3 +32,8 @@ refuses to run. One commit per ticket also gives Adrian a readable history.
 ## Verify
 - `git ls-files | grep -c app/src/main` is > 30.
 - `git ls-files | grep -E "\.cxx/|/build/"` prints nothing.
+
+## Implementation notes (2026-10-04, haiku)
+- Files changed: .gitignore (appended), .gitattributes (new), git initialization and first commit
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none
