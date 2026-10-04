@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P0 | XS | haiku | low | no | W-01 |
+| DONE | P0 | XS | haiku | low | no | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Scanner.kt`.
 
@@ -28,5 +28,11 @@ from rekordbox. Keys only come from rekordbox, so they never come back.
 - Change `Library.upsertTrack`.
 
 ## Acceptance
-- [ ] `importFile` preserves `musicalKey` for existing rows.
-- [ ] Standard build passes.
+- [x] `importFile` preserves `musicalKey` for existing rows.
+- [x] Standard build passes.
+
+## Implementation notes (2026-10-04, haiku)
+- Files changed: `app/src/main/java/com/turntablet/dvs/data/Scanner.kt`
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none
+- Fields carried over from existing: `bpm`, `firstBeat`, `musicalKey`, `peak`, `analyzed`, `addedAt`, `sourceId`. The fields not carried (title, artist, album, genre, duration, rate) come from file tags or are file-derived (uri, key); the fields set without carrying (id) are new or handled specially. No other fields beyond `musicalKey` required carrying.

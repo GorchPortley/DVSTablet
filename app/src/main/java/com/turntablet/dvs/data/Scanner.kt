@@ -181,6 +181,7 @@ object Scanner {
                     rate = rate,
                     bpm = existing?.bpm ?: 0.0,
                     firstBeat = existing?.firstBeat ?: 0.0,
+                    musicalKey = existing?.musicalKey ?: "",
                     peak = existing?.peak ?: 0.0,
                     analyzed = existing?.analyzed ?: false,
                     addedAt = existing?.addedAt ?: System.currentTimeMillis(),
