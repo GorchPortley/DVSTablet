@@ -931,9 +931,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         val d = decks[deckIndex]
         val pos = d.position
         NativeEngine.nativeSetCue(deckIndex, index, pos)
-        d.track?.let { library.setCue(it.id, index, pos) }
         updateDeck(deckIndex) {
             it.copy(cues = it.cues.toMutableList().also { c -> c[index] = pos })
+        }
+        d.track?.let { track ->
+            viewModelScope.launch(Dispatchers.IO) {
+                library.setCue(track.id, index, pos)
+            }
         }
     }
 
@@ -941,9 +945,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     fun clearCue(deckIndex: Int, index: Int) {
         NativeEngine.nativeClearCue(deckIndex, index)
-        decks[deckIndex].track?.let { library.clearCue(it.id, index) }
         updateDeck(deckIndex) {
             it.copy(cues = it.cues.toMutableList().also { c -> c[index] = -1.0 })
+        }
+        decks[deckIndex].track?.let { track ->
+            viewModelScope.launch(Dispatchers.IO) {
+                library.clearCue(track.id, index)
+            }
         }
     }
 

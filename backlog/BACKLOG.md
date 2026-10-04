@@ -56,7 +56,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 ## Wave 4 — robustness and polish
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 23 | [T-024](tickets/T-024-cue-db-writes-off-main.md) | Cue DB writes off the main thread | P2 | XS | haiku | no | W-01 | TODO |
+| 23 | [T-024](tickets/T-024-cue-db-writes-off-main.md) | Cue DB writes off the main thread | P2 | XS | haiku | no | W-01 | DONE |
 | 24 | [T-026](tickets/T-026-coroutine-robustness.md) | Background jobs: error handling and re-entry guards | P2 | S | sonnet | no | T-003 | TODO |
 | 25 | [T-021](tickets/T-021-library-search-debounce.md) | Library search shows stale results | P2 | S | sonnet | no | W-01 | TODO |
 | 26 | [T-022](tickets/T-022-grid-nudge-race.md) | Rapid grid nudges lost / out of order | P2 | S | sonnet | no | W-01 | TODO |

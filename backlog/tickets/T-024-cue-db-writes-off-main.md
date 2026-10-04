@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | XS | haiku | low | no | W-01 |
+| DONE | P2 | XS | haiku | low | no | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`.
 
@@ -19,5 +19,10 @@ right when a cue is set mid-mix.
    T-022 if it exists).
 
 ## Acceptance
-- [ ] No `library.` write in `setCue`/`clearCue` runs on Main.
-- [ ] Standard build passes.
+- [x] No `library.` write in `setCue`/`clearCue` runs on Main.
+- [x] Standard build passes.
+
+## Implementation notes (2026-10-04, haiku)
+- Files changed: DjViewModel.kt
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none
