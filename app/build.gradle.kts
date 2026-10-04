@@ -24,7 +24,7 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += listOf("-DANDROID_STL=c++_shared")
-                cppFlags += listOf("-O3", "-ffast-math", "-fno-finite-math-only")
+                cppFlags += listOf("-ffast-math", "-fno-finite-math-only")
             }
         }
     }

@@ -20,6 +20,10 @@ target_include_directories(turntable PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 # -ffast-math is set in the Gradle cppFlags; keep denormals cheap too.
 target_compile_options(turntable PRIVATE -Wall -Wno-unused-parameter)
 
+# Release (RelWithDebInfo) appends -O2 to CMAKE_CXX_FLAGS; target options come
+# after the config flags, so this -O3 wins.
+target_compile_options(turntable PRIVATE $<$<CONFIG:RelWithDebInfo,Release>:-O3>)
+
 target_link_libraries(turntable
         android
         log
