@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P3 | S | haiku | low | no | W-01 |
+| DONE | P3 | S | haiku | low | no | W-01 |
 
 **Files you may touch:** `reference/` (new; git-ignored by W-01), `reference/INDEX.md`, `CLAUDE.md` (one line).
 
@@ -24,5 +24,10 @@ specs were fetched several times per session.
 - Commit `reference/`.
 
 ## Acceptance
-- [ ] Every file in `reference/INDEX.md` exists on disk.
-- [ ] `git status` does not show `reference/`.
+- [x] Every file in `reference/INDEX.md` exists on disk.
+- [x] `git status` does not show `reference/`.
+
+## Implementation notes (2026-10-04, haiku)
+- Files changed: reference/INDEX.md (new), CLAUDE.md (+2 lines), backlog/BACKLOG.md, backlog/tickets/W-08-local-reference-sources.md
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none

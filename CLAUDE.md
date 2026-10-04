@@ -32,6 +32,9 @@ measurements; read the relevant section before changing behaviour it describes.
 - Capture file (Setup → diagnostics): `/storage/emulated/0/Android/data/com.turntablet.dvs/files/capture.raw`
   (float32 stereo LE). Analysers: `tools/measure/`.
 
+## Reference sources
+Upstream sources for timecode / caiaq / rekordbox are in `reference/` (git-ignored, GPL). See `reference/INDEX.md` for mappings.
+
 ## Build
 Use `powershell -ExecutionPolicy Bypass -File tools/build.ps1` (or add `-Variant debug` for debug
 build, or `-Full` for the raw log). Fallback (one line):
