@@ -27,3 +27,4 @@ interface cannot work. (The Audio 8 DJ path uses USB directly and is unaffected.
 - Files changed: MainActivity.kt, DjViewModel.kt
 - Build: BUILD SUCCESSFUL
 - Deviations from the ticket: none
+- Fix: connectAndroidAudio now accepts optional statusNote param to prevent overwrite by refreshAudioStatus

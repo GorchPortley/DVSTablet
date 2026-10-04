@@ -132,8 +132,11 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
         if (isGranted) {
             vm.connectAndroidAudio(pendingAudioOut, pendingAudioInp)
         } else {
-            vm.connectAndroidAudio(pendingAudioOut, -1)
-            vm.setAudioError("Microphone permission is needed for timecode input")
+            vm.connectAndroidAudio(
+                pendingAudioOut,
+                -1,
+                statusNote = "Microphone permission is needed for timecode input"
+            )
         }
     }
 

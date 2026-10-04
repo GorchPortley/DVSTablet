@@ -343,10 +343,15 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Falls back to Android's own audio stack (built-in, or a class-compliant interface). */
-    fun connectAndroidAudio(outId: Int, inId: Int, rate: Int = 48000) {
+    fun connectAndroidAudio(outId: Int, inId: Int, rate: Int = 48000, statusNote: String? = null) {
         viewModelScope.launch(deviceDispatcher) {
             val ok = NativeEngine.nativeStartAAudio(outId, inId, rate)
-            withContext(Dispatchers.Main) { refreshAudioStatus(ok) }
+            withContext(Dispatchers.Main) {
+                refreshAudioStatus(ok)
+                if (statusNote != null) {
+                    audio = audio.copy(error = statusNote)
+                }
+            }
         }
     }
 
@@ -356,10 +361,6 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             UsbAudio.closeConnection()
             withContext(Dispatchers.Main) { audio = AudioStatus() }
         }
-    }
-
-    fun setAudioError(errorMessage: String) {
-        audio = audio.copy(error = errorMessage)
     }
 
     private fun refreshAudioStatus(ok: Boolean) {
