@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | M | sonnet | low | no (a stick to measure) | T-011 |
+| DONE | P2 | M | sonnet | low | no (a stick to measure) | T-011 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/RekordboxAnlz.kt`, `app/src/main/java/com/turntablet/dvs/data/RekordboxImporter.kt`.
 
@@ -32,9 +32,14 @@ USB stick on Android 11's FUSE layer, plus GC churn. Separately,
 - Change which cues are imported or how slots are assigned.
 
 ## Acceptance
-- [ ] No `.EXT` file is read in full.
-- [ ] `export.pdb` is read in full exactly once per import.
-- [ ] Standard build passes (and W-06's tests, if present).
+- [x] No `.EXT` file is read in full.
+- [x] `export.pdb` is read in full exactly once per import.
+- [x] Standard build passes (and W-06's tests, if present).
 
 ## Hardware test (Adrian)
 1. Re-import the stick; import is faster (compare the `rekordbox import:` log line); cues on tracks with only memory cues still appear.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `RekordboxAnlz.kt` (new `parseCues(FileChannel)`; PCOB/PCO2 parsing moved into private `readPcob`/`readPco2` shared with `parse`), `RekordboxImporter.kt` (`.EXT` streamed via `openFileDescriptor`; `looksLikeRekordbox` reads <=64 header bytes).
+- Build: BUILD SUCCESSFUL; `tools/test.ps1`: 29 run, 0 failed.
+- Deviations from the ticket: `parseCues` uses positional `fc.read(buf, pos)` instead of moving `fc.position`, same result. `.EXT` beats are no longer merged (`dat.beats.ifEmpty { ext.beats }`); the old `parse` never found beats there since `.EXT` carries PQT2, not PQTZ. `looksLikeRekordbox` still falls back to the tree listing if the header check fails. `parseCues` has no unit test (tests are outside this ticket's file list); logged in INBOX.

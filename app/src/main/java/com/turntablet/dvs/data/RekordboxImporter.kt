@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
+import java.io.FileInputStream
 
 /**
  * Imports a rekordbox-formatted USB stick: the track list from `export.pdb`,
@@ -84,10 +85,43 @@ object RekordboxImporter {
         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
     }.getOrNull()
 
+    /** The first [n] bytes of [uri] (fewer if the file is shorter), without reading the rest. */
+    private fun readHead(context: Context, uri: Uri, n: Int): ByteArray? = runCatching {
+        context.contentResolver.openInputStream(uri)?.use { s ->
+            val buf = ByteArray(n)
+            var got = 0
+            while (got < n) {
+                val r = s.read(buf, got, n - got)
+                if (r < 0) break
+                got += r
+            }
+            buf.copyOf(got)
+        }
+    }.getOrNull()
+
+    /** pdb header: a zero u4, then the little-endian page size, bounded as [RekordboxPdb.parse] does. */
+    private fun looksLikePdbHeader(h: ByteArray): Boolean {
+        if (h.size < 8) return false
+        if (h[0].toInt() != 0 || h[1].toInt() != 0 || h[2].toInt() != 0 || h[3].toInt() != 0) return false
+        val page = (h[4].toInt() and 0xff) or ((h[5].toInt() and 0xff) shl 8) or
+            ((h[6].toInt() and 0xff) shl 16) or ((h[7].toInt() and 0xff) shl 24)
+        return page in (0x28 + 0x24)..(1 shl 20)
+    }
+
+    /** `.EXT` cue lists only, streamed; null if the file cannot be opened. */
+    private fun readCues(context: Context, uri: Uri): List<RekordboxAnlz.Cue>? = runCatching {
+        context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            // The channel shares pfd's descriptor; closing pfd is the only close needed.
+            RekordboxAnlz.parseCues(FileInputStream(pfd.fileDescriptor).channel)
+        }
+    }.getOrNull()
+
     /** True if [treeUri] looks like a rekordbox stick. */
     fun looksLikeRekordbox(context: Context, treeUri: Uri): Boolean {
         directUri(treeUri, RekordboxPdb.DB_PATH)?.let {
-            if (readAll(context, it)?.isNotEmpty() == true) return true
+            // Only the header: import() reads the whole file, once.
+            val head = readHead(context, it, 64)
+            if (head != null && looksLikePdbHeader(head)) return true
         }
         val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
             ?: return false
@@ -112,6 +146,14 @@ object RekordboxImporter {
                 readAll(context, u)?.let { return it }
             }
             return resolver.resolve(path)?.let { readAll(context, it.uri) }
+        }
+
+        /** Like [read], but streams only the cue lists out of an ANLZ file. */
+        fun readExtCues(path: String): List<RekordboxAnlz.Cue>? {
+            directUri(treeUri, path)?.let { u ->
+                readCues(context, u)?.let { return it }
+            }
+            return resolver.resolve(path)?.let { readCues(context, it.uri) }
         }
 
         fun locate(path: String): Uri? {
@@ -182,20 +224,17 @@ object RekordboxImporter {
                 val dat = read(t.analyzePath)?.let { RekordboxAnlz.parse(it) }
                 // The .EXT holds the nexus-2 cue list with colours and
                 // comments, but is large - mostly waveform data we do not
-                // want. Only pay for it when the .DAT had no cues to give.
-                val ext = if (dat == null || dat.cues.isEmpty()) {
-                    read(t.analyzePath.replace(Regex("\\.DAT$", RegexOption.IGNORE_CASE), ".EXT"))
-                        ?.let { RekordboxAnlz.parse(it) }
+                // want. Only pay for it when the .DAT had no cues to give,
+                // and then stream just the cue sections out of it.
+                val extCues = if (dat == null || dat.cues.isEmpty()) {
+                    readExtCues(t.analyzePath.replace(Regex("\\.DAT$", RegexOption.IGNORE_CASE), ".EXT"))
                 } else {
                     null
                 }
                 analysis = when {
-                    dat == null -> ext
-                    ext == null -> dat
-                    else -> RekordboxAnlz.Analysis(
-                        beats = dat.beats.ifEmpty { ext.beats },
-                        cues = dat.cues + ext.cues,
-                    )
+                    dat == null -> extCues?.let { RekordboxAnlz.Analysis(emptyList(), it) }
+                    extCues == null -> dat
+                    else -> RekordboxAnlz.Analysis(beats = dat.beats, cues = dat.cues + extCues)
                 }
             }
 

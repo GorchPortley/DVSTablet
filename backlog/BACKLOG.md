@@ -62,7 +62,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 26 | [T-022](tickets/T-022-grid-nudge-race.md) | Rapid grid nudges lost / out of order | P2 | S | sonnet | no | W-01 | DONE |
 | 27 | [T-023](tickets/T-023-tap-tempo-per-deck.md) | Tap tempo state shared between decks | P2 | S | sonnet | no | W-01 | DONE |
 | 28 | [T-018](tickets/T-018-reset-engine-on-viewmodel-clear.md) | Old tracks stay live after back-out and reopen | P2 | XS | haiku | no | T-004 | TODO |
-| 29 | [T-012](tickets/T-012-rekordbox-anlz-streaming-read.md) | Stop reading whole .EXT files / export.pdb twice | P2 | M | sonnet | no | T-011 | TODO |
+| 29 | [T-012](tickets/T-012-rekordbox-anlz-streaming-read.md) | Stop reading whole .EXT files / export.pdb twice | P2 | M | sonnet | no | T-011 | DONE |
 | 30 | [T-013](tickets/T-013-rekordbox-import-error-reporting.md) | rekordbox import hides the real error | P2 | S | sonnet | no | T-012 | TODO |
 | 31 | [T-009](tickets/T-009-first-beat-fold-to-bar.md) | Analyser folds the "1" into a beat, not a bar | P2 | S | sonnet | tab | T-008 | TODO |
 | 32 | [T-019](tickets/T-019-reduce-30hz-recomposition.md) | Whole screen recomposes 30x/s | P2 | M | sonnet | tab | T-007 | TODO |

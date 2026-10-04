@@ -1,5 +1,8 @@
 package com.turntablet.dvs.data
 
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+
 /**
  * Reader for rekordbox ANLZ analysis files (`ANLZ0000.DAT` / `.EXT`), which
  * hold the beat grid and the cue points for one track.
@@ -111,77 +114,133 @@ object RekordboxAnlz {
                     }
                 }
 
-                TAG_CUES -> {
-                    val n = u2(b, pos + 18)
-                    var p = pos + 24
-                    var i = 0
-                    while (i < n && p + 12 <= pos + lenTag) {
-                        if (u4(b, p) != 0x50435054) break  // "PCPT"
-                        val lenEntry = u4(b, p + 8)
-                        if (lenEntry < 12) break
-                        val hotCue = u4(b, p + 12)
-                        val type = u1(b, p + 28)
-                        val time = u4(b, p + 32) / 1000.0
-                        val loopTime = u4(b, p + 36)
-                        cues.add(
-                            Cue(
-                                hotCue = hotCue,
-                                time = time,
-                                // type 2 is a loop; the end is only meaningful then.
-                                loopEnd = if (type == 2 && loopTime > 0) loopTime / 1000.0 else null,
-                                comment = "",
-                            ),
-                        )
-                        p += lenEntry
-                        i++
-                    }
-                }
+                TAG_CUES -> readPcob(b, pos, lenTag, cues)
 
-                TAG_CUES_2 -> {
-                    val n = u2(b, pos + 16)
-                    var p = pos + 20
-                    var i = 0
-                    while (i < n && p + 12 <= pos + lenTag) {
-                        if (u4(b, p) != 0x50435032) break  // "PCP2"
-                        val lenEntry = u4(b, p + 8)
-                        if (lenEntry < 12) break
-                        val hotCue = u4(b, p + 12)
-                        val type = u1(b, p + 16)
-                        val time = u4(b, p + 20) / 1000.0
-                        val loopTime = u4(b, p + 24)
-                        var comment = ""
-                        if (lenEntry > 43) {
-                            // Counting from the entry start: magic at 0,
-                            // lengths at 4 and 8, hot_cue 12, type 16, time
-                            // 20, loop_time 24, color_id 28, seven spare
-                            // bytes to 35, loop numerator and denominator at
-                            // 36 and 38. That puts the comment length at 40
-                            // and its text at 44.
-                            val lenComment = u4(b, p + 40)
-                            if (lenComment in 1..4096 && p + 44 + lenComment <= b.size) {
-                                // UTF-16 big-endian, with a trailing NUL that
-                                // should not be displayed.
-                                comment = String(b, p + 44, lenComment, Charsets.UTF_16BE)
-                                    .trim { it == ' ' || it.code == 0 }
-                            }
-                        }
-                        cues.add(
-                            Cue(
-                                hotCue = hotCue,
-                                time = time,
-                                loopEnd = if (type == 2 && loopTime > 0) loopTime / 1000.0 else null,
-                                comment = comment,
-                            ),
-                        )
-                        p += lenEntry
-                        i++
-                    }
-                }
+                TAG_CUES_2 -> readPco2(b, pos, lenTag, cues)
             }
             pos += lenTag
         }
 
         return Analysis(beats, dedupe(cues))
+    }
+
+    /**
+     * Cues only, read straight from a channel without loading the file. The
+     * `.EXT` file is mostly waveform data, so this walks the section headers,
+     * seeks over everything but the two cue lists and reads just those.
+     * Cues come out exactly as [parse] would give them. A malformed file
+     * yields whatever was read before the problem; I/O errors propagate.
+     */
+    fun parseCues(fc: FileChannel): List<Cue> {
+        val cues = ArrayList<Cue>()
+        val size = fc.size()
+        val head = ByteArray(12)
+        if (!readFully(fc, 0L, head)) return cues
+        if (u4(head, 0) != 0x504d4149) return cues  // "PMAI"
+
+        // len_file is unsigned; a nonsense value falls back to the real size.
+        var end = u4(head, 8).toLong() and 0xffffffffL
+        if (end < 12 || end > size) end = size
+        var pos = u4(head, 4).toLong() and 0xffffffffL  // len_header
+        if (pos < 12 || pos > end) return cues
+
+        val tagHead = ByteArray(12)
+        while (pos + 12 <= end) {
+            if (!readFully(fc, pos, tagHead)) break
+            val fourcc = u4(tagHead, 0)
+            val lenTag = u4(tagHead, 8)
+            // Same guard as parse: a short or overlong tag would loop or overrun.
+            if (lenTag < 12 || pos + lenTag > end) break
+
+            if (fourcc == TAG_CUES || fourcc == TAG_CUES_2) {
+                val tag = ByteArray(lenTag)
+                if (!readFully(fc, pos, tag)) break
+                if (fourcc == TAG_CUES) readPcob(tag, 0, lenTag, cues) else readPco2(tag, 0, lenTag, cues)
+            }
+            pos += lenTag
+        }
+        return dedupe(cues)
+    }
+
+    /** Fills [dst] from [at], or returns false if the file ends first. */
+    private fun readFully(fc: FileChannel, at: Long, dst: ByteArray): Boolean {
+        val buf = ByteBuffer.wrap(dst)
+        var p = at
+        while (buf.hasRemaining()) {
+            val n = fc.read(buf, p)
+            if (n <= 0) return false
+            p += n
+        }
+        return true
+    }
+
+    /** One PCOB section (original cue list) starting at [pos] in [b]. */
+    private fun readPcob(b: ByteArray, pos: Int, lenTag: Int, cues: MutableList<Cue>) {
+        val n = u2(b, pos + 18)
+        var p = pos + 24
+        var i = 0
+        while (i < n && p + 12 <= pos + lenTag) {
+            if (u4(b, p) != 0x50435054) break  // "PCPT"
+            val lenEntry = u4(b, p + 8)
+            if (lenEntry < 12) break
+            val hotCue = u4(b, p + 12)
+            val type = u1(b, p + 28)
+            val time = u4(b, p + 32) / 1000.0
+            val loopTime = u4(b, p + 36)
+            cues.add(
+                Cue(
+                    hotCue = hotCue,
+                    time = time,
+                    // type 2 is a loop; the end is only meaningful then.
+                    loopEnd = if (type == 2 && loopTime > 0) loopTime / 1000.0 else null,
+                    comment = "",
+                ),
+            )
+            p += lenEntry
+            i++
+        }
+    }
+
+    /** One PCO2 section (extended cue list) starting at [pos] in [b]. */
+    private fun readPco2(b: ByteArray, pos: Int, lenTag: Int, cues: MutableList<Cue>) {
+        val n = u2(b, pos + 16)
+        var p = pos + 20
+        var i = 0
+        while (i < n && p + 12 <= pos + lenTag) {
+            if (u4(b, p) != 0x50435032) break  // "PCP2"
+            val lenEntry = u4(b, p + 8)
+            if (lenEntry < 12) break
+            val hotCue = u4(b, p + 12)
+            val type = u1(b, p + 16)
+            val time = u4(b, p + 20) / 1000.0
+            val loopTime = u4(b, p + 24)
+            var comment = ""
+            if (lenEntry > 43) {
+                // Counting from the entry start: magic at 0,
+                // lengths at 4 and 8, hot_cue 12, type 16, time
+                // 20, loop_time 24, color_id 28, seven spare
+                // bytes to 35, loop numerator and denominator at
+                // 36 and 38. That puts the comment length at 40
+                // and its text at 44.
+                val lenComment = u4(b, p + 40)
+                if (lenComment in 1..4096 && p + 44 + lenComment <= b.size) {
+                    // UTF-16 big-endian, with a trailing NUL that
+                    // should not be displayed.
+                    comment = String(b, p + 44, lenComment, Charsets.UTF_16BE)
+                        .trim { it == ' ' || it.code == 0 }
+                }
+            }
+            cues.add(
+                Cue(
+                    hotCue = hotCue,
+                    time = time,
+                    loopEnd = if (type == 2 && loopTime > 0) loopTime / 1000.0 else null,
+                    comment = comment,
+                ),
+            )
+            p += lenEntry
+            i++
+        }
     }
 
     /**
