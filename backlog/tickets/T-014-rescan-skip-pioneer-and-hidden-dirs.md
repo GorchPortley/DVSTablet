@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | XS | haiku | low | no | W-01 |
+| DONE | P1 | XS | haiku | low | no | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Scanner.kt`.
 
@@ -27,8 +27,13 @@ macOS-prepared sticks also carry `._name.mp3` AppleDouble files that look like a
 - Replace DocumentFile with DocumentsContract here (bigger change; see INBOX).
 
 ## Acceptance
-- [ ] Neither walk descends into `PIONEER/` or dot-directories.
-- [ ] Standard build passes.
+- [x] Neither walk descends into `PIONEER/` or dot-directories.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. With the rekordbox stick imported, open the library: the rescan finishes noticeably faster; no tracks vanish.
+
+## Implementation notes (2026-10-04, Haiku 4.5)
+- Files changed: `app/src/main/java/com/turntablet/dvs/data/Scanner.kt`
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none

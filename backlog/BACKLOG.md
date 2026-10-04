@@ -35,7 +35,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 9 | [T-007](tickets/T-007-stale-gesture-callbacks.md) | Hold-to-clear cue and tap-to-seek use stale callbacks | P1 | XS | sonnet | no | W-01 | DONE |
 | 10 | [T-006](tickets/T-006-regenerate-missing-waveforms.md) | rekordbox tracks never get a waveform; evicted tracks lose theirs | P1 | S | sonnet | no | T-003 | DONE |
 | 11 | [T-008](tickets/T-008-bpm-fractional-lag.md) | Detected BPM snaps to a coarse lattice | P1 | M | sonnet | tab | W-01 | TODO |
-| 12 | [T-014](tickets/T-014-rescan-skip-pioneer-and-hidden-dirs.md) | Library rescan walks rekordbox's ANLZ folders | P1 | XS | haiku | no | W-01 | TODO |
+| 12 | [T-014](tickets/T-014-rescan-skip-pioneer-and-hidden-dirs.md) | Library rescan walks rekordbox's ANLZ folders | P1 | XS | haiku | no | W-01 | DONE |
 | 13 | [T-010](tickets/T-010-rekordbox-album-id-offset.md) | rekordbox album id read from the wrong offset | P1 | XS | haiku | no | W-01 | TODO |
 | 14 | [T-011](tickets/T-011-rekordbox-import-transactions.md) | Speed up rekordbox import (transactions, playlist order) | P1 | M | sonnet | no | T-005 | TODO |
 | 15 | [T-015](tickets/T-015-album-art-jank-and-memory.md) | Album art jank, full-size decodes, lost art | P1 | M | sonnet | no | W-01 | TODO |

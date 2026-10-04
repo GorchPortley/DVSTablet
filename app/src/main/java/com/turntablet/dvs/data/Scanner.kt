@@ -15,6 +15,15 @@ object Scanner {
         "mp3", "m4a", "aac", "flac", "wav", "aif", "aiff", "ogg", "opus", "wma", "mp4",
     )
 
+    private fun isSkippedDir(name: String): Boolean {
+        val lower = name.lowercase()
+        return lower in setOf("pioneer", "system volume information", "lost.dir") || name.startsWith(".")
+    }
+
+    private fun isSkippedFile(name: String): Boolean {
+        return name.startsWith("._")
+    }
+
     /** Stable per-URI cache key, used to name the decoded PCM and waveform. */
     fun cacheKey(uri: String): String {
         val d = MessageDigest.getInstance("SHA-1").digest(uri.toByteArray())
@@ -46,10 +55,13 @@ object Scanner {
             val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
             for (f in children) {
                 if (f.isDirectory) {
-                    stack.add(f)
+                    if (!isSkippedDir(f.name ?: "")) {
+                        stack.add(f)
+                    }
                     continue
                 }
                 val name = f.name ?: continue
+                if (isSkippedFile(name)) continue
                 val ext = name.substringAfterLast('.', "").lowercase()
                 if (ext !in audioExtensions) continue
 
@@ -110,10 +122,13 @@ object Scanner {
                 }
                 for (f in children) {
                     if (f.isDirectory) {
-                        stack.add(f)
+                        if (!isSkippedDir(f.name ?: "")) {
+                            stack.add(f)
+                        }
                         continue
                     }
                     val name = f.name ?: continue
+                    if (isSkippedFile(name)) continue
                     if (name.substringAfterLast('.', "").lowercase() !in audioExtensions) continue
                     val uri = f.uri.toString()
                     seen.add(uri)
