@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | no | W-02 |
+| DONE | P2 | S | sonnet | low | no | W-02 |
 
 **Files you may touch:** `tools/ship.ps1` (new), `.claude/skills/ship/SKILL.md` (only the first paragraph), `backlog/SHIPPED.md`.
 
@@ -35,8 +35,15 @@ Create `tools/ship.ps1` with `param([switch]$Install, [switch]$NoBump)`:
 - Delete or overwrite any existing Dropbox file.
 
 ## Acceptance
-- [ ] Re-running with `-NoBump` for an already-delivered version bumps instead of overwriting.
-- [ ] Output names the Dropbox file and confirms the armeabi-v7a library.
+- [x] Re-running with `-NoBump` for an already-delivered version bumps instead of overwriting.
+- [x] Output names the Dropbox file and confirms the armeabi-v7a library.
 
 ## Verify
 - Test once with the Dropbox path temporarily pointed at a scratch folder, then restore it.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `tools/ship.ps1` (new). `.claude/skills/ship/SKILL.md` already said to run the script, so it was not edited.
+- Build: BUILD SUCCESSFUL (`tools/build.ps1`; `tools/test.ps1` 29 run, 0 failed)
+- Verified against a scratch Dropbox folder only (seeded with 0.45 apk + 0.46 README-only): `-NoBump` skipped to 0.47 without overwriting either seeded file; a collision-free `-NoBump` run delivered 0.45; a missing folder stops with exit 1. The test bump to 0.47 and the SHIPPED.md lines were reverted with `git checkout`; the real Dropbox was not touched.
+- `-Install` is untested (it would touch the tablet).
+- Deviations from the ticket: added `-DropboxDir` (default `C:\Users\Adrian\Dropbox`) so the Verify step needs no source edit; a failure after the bump restores `app/build.gradle.kts`; a soft cross-check of the built APK's version against `output-metadata.json`; delivery also bumps if only the README name is taken.
