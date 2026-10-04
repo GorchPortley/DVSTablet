@@ -633,20 +633,23 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) {
                 scanStatus = when {
                     r.error != null -> "rekordbox: ${r.error}"
-                    r.added == 0 -> "rekordbox: nothing imported"
+                    r.added == 0 -> "rekordbox: nothing imported" +
+                        (if (r.missing > 0) " · ${r.missing} missing files" else "")
                     else -> buildString {
-                        append("rekordbox: ${r.added} tracks")
-                        if (r.withGrid > 0) append(", ${r.withGrid} grids")
-                        if (r.withCues > 0) append(", ${r.withCues} cued")
-                        if (r.playlists > 0) append(", ${r.playlists} playlists")
-                        if (r.missing > 0) {
-                            append(", ${r.missing} missing")
-                            // Naming where they were missing is far more use
-                            // than a bare count when a stick misbehaves.
-                            if (r.problems.isNotEmpty()) {
-                                append(" (${r.problems.joinToString(", ").take(80)})")
-                            }
+                        append("Imported ${r.added} tracks")
+                        val extras = listOfNotNull(
+                            "${r.withGrid} grids".takeIf { r.withGrid > 0 },
+                            "${r.withCues} cued".takeIf { r.withCues > 0 },
+                            "${r.playlists} playlists".takeIf { r.playlists > 0 },
+                        )
+                        if (extras.isNotEmpty()) append(" (${extras.joinToString(", ")})")
+                        append(" · ${r.missing} missing files")
+                        // Naming where they were missing is far more use
+                        // than a bare count when a stick misbehaves.
+                        if (r.missing > 0 && r.problems.isNotEmpty()) {
+                            append(" (${r.problems.joinToString(", ").take(80)})")
                         }
+                        append(" · ${r.unreadable} unreadable analysis files")
                     }
                 }
                 refreshLibrary()

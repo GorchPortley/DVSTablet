@@ -6,6 +6,8 @@ import android.provider.DocumentsContract
 import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import java.io.FileInputStream
+import java.io.FileNotFoundException
+import java.io.IOException
 
 /**
  * Imports a rekordbox-formatted USB stick: the track list from `export.pdb`,
@@ -44,7 +46,48 @@ object RekordboxImporter {
         val error: String? = null,
         /** Distinct reasons files could not be read, for the status line. */
         val problems: List<String> = emptyList(),
+        /** ANLZ files that exist but could not be read (not the same as missing audio). */
+        val unreadable: Int = 0,
     )
+
+    /**
+     * One file read off the stick: its contents, absent, or present but the
+     * read failed. Kept apart so a flaky stick is not reported as "not found".
+     */
+    private sealed class Read<out T> {
+        class Ok<T>(val value: T) : Read<T>()
+        object NotFound : Read<Nothing>()
+        class IoError(val error: Exception) : Read<Nothing>() {
+            val message: String get() = error.message ?: error.javaClass.simpleName
+            fun describe(): String = "${error.javaClass.simpleName}: ${error.message}"
+        }
+    }
+
+    /**
+     * Runs one read. A null result and a missing file are [Read.NotFound]; SAF
+     * reports a missing document inside a tree as an IllegalArgumentException
+     * ("Failed to determine if ... is child of ...") as often as a
+     * FileNotFoundException. Any other IOException or SecurityException is an
+     * [Read.IoError]. Errors such as OutOfMemoryError are deliberately not caught.
+     */
+    private fun <T : Any> guarded(block: () -> T?): Read<T> = try {
+        block()?.let { Read.Ok(it) } ?: Read.NotFound
+    } catch (e: FileNotFoundException) {
+        Read.NotFound
+    } catch (e: IllegalArgumentException) {
+        Read.NotFound
+    } catch (e: IOException) {
+        Read.IoError(e)
+    } catch (e: SecurityException) {
+        Read.IoError(e)
+    }
+
+    /** The tree's root document, or null if [treeUri] is not a document tree. */
+    private fun treeRoot(context: Context, treeUri: Uri): DocumentFile? = try {
+        DocumentFile.fromTreeUri(context, treeUri)
+    } catch (e: IllegalArgumentException) {
+        null
+    }
 
     /**
      * Builds the document URI for a stick-absolute path without listing any
@@ -52,23 +95,27 @@ object RekordboxImporter {
      * the relative path appended, so this is exact when the provider follows
      * that convention and simply fails to open when it does not.
      */
-    private fun directUri(treeUri: Uri, path: String): Uri? = runCatching {
-        val treeDoc = DocumentsContract.getTreeDocumentId(treeUri) ?: return null
-        val rel = path.trimStart('/')
-        if (rel.isEmpty()) return null
-        val base = if (treeDoc.endsWith(":") || treeDoc.endsWith("/")) treeDoc else "$treeDoc/"
-        DocumentsContract.buildDocumentUriUsingTree(treeUri, base + rel)
-    }.getOrNull()
+    private fun directUri(treeUri: Uri, path: String): Uri? {
+        try {
+            val treeDoc = DocumentsContract.getTreeDocumentId(treeUri) ?: return null
+            val rel = path.trimStart('/')
+            if (rel.isEmpty()) return null
+            val base = if (treeDoc.endsWith(":") || treeDoc.endsWith("/")) treeDoc else "$treeDoc/"
+            return DocumentsContract.buildDocumentUriUsingTree(treeUri, base + rel)
+        } catch (e: IllegalArgumentException) {
+            return null
+        }
+    }
 
     /** Falls back to walking the tree, caching one listing per directory. */
     private class TreeResolver(private val root: DocumentFile) {
         private val listings = HashMap<String, Map<String, DocumentFile>>()
 
+        // DocumentFile.listFiles() swallows its own query failures and returns
+        // an empty array, so there is nothing to catch here.
         private fun listing(dir: DocumentFile): Map<String, DocumentFile> =
             listings.getOrPut(dir.uri.toString()) {
-                runCatching { dir.listFiles() }.getOrNull()
-                    ?.associateBy { (it.name ?: "").lowercase() }
-                    ?: emptyMap()
+                dir.listFiles().associateBy { (it.name ?: "").lowercase() }
             }
 
         fun resolve(path: String): DocumentFile? {
@@ -81,12 +128,12 @@ object RekordboxImporter {
         }
     }
 
-    private fun readAll(context: Context, uri: Uri): ByteArray? = runCatching {
+    private fun readAll(context: Context, uri: Uri): Read<ByteArray> = guarded {
         context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-    }.getOrNull()
+    }
 
     /** The first [n] bytes of [uri] (fewer if the file is shorter), without reading the rest. */
-    private fun readHead(context: Context, uri: Uri, n: Int): ByteArray? = runCatching {
+    private fun readHead(context: Context, uri: Uri, n: Int): Read<ByteArray> = guarded {
         context.contentResolver.openInputStream(uri)?.use { s ->
             val buf = ByteArray(n)
             var got = 0
@@ -97,7 +144,7 @@ object RekordboxImporter {
             }
             buf.copyOf(got)
         }
-    }.getOrNull()
+    }
 
     /** pdb header: a zero u4, then the little-endian page size, bounded as [RekordboxPdb.parse] does. */
     private fun looksLikePdbHeader(h: ByteArray): Boolean {
@@ -108,23 +155,32 @@ object RekordboxImporter {
         return page in (0x28 + 0x24)..(1 shl 20)
     }
 
-    /** `.EXT` cue lists only, streamed; null if the file cannot be opened. */
-    private fun readCues(context: Context, uri: Uri): List<RekordboxAnlz.Cue>? = runCatching {
+    /** `.EXT` cue lists only, streamed; I/O errors while streaming are [Read.IoError]. */
+    private fun readCues(context: Context, uri: Uri): Read<List<RekordboxAnlz.Cue>> = guarded {
         context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
             // The channel shares pfd's descriptor; closing pfd is the only close needed.
             RekordboxAnlz.parseCues(FileInputStream(pfd.fileDescriptor).channel)
         }
-    }.getOrNull()
+    }
 
-    /** True if [treeUri] looks like a rekordbox stick. */
+    /**
+     * True if [treeUri] looks like a rekordbox stick. An export.pdb that is
+     * there but will not read also counts: [import] then reports the read
+     * error, instead of the caller treating the stick as a plain folder.
+     */
     fun looksLikeRekordbox(context: Context, treeUri: Uri): Boolean {
         directUri(treeUri, RekordboxPdb.DB_PATH)?.let {
             // Only the header: import() reads the whole file, once.
-            val head = readHead(context, it, 64)
-            if (head != null && looksLikePdbHeader(head)) return true
+            when (val head = readHead(context, it, 64)) {
+                is Read.Ok -> if (looksLikePdbHeader(head.value)) return true
+                is Read.IoError -> {
+                    Log.w(TAG, "rekordbox: cannot read ${RekordboxPdb.DB_PATH}: ${head.describe()}")
+                    return true
+                }
+                Read.NotFound -> {}
+            }
         }
-        val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
-            ?: return false
+        val root = treeRoot(context, treeUri) ?: return false
         return TreeResolver(root).resolve(RekordboxPdb.DB_PATH) != null
     }
 
@@ -135,40 +191,66 @@ object RekordboxImporter {
         onProgress: ((done: Int, total: Int, name: String) -> Unit)? = null,
     ): Result {
         val startedNs = System.nanoTime()
-        val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
+        val root = treeRoot(context, treeUri)
             ?: return Result(0, 0, 0, 0, 0, "could not open that folder")
         val resolver = TreeResolver(root)
         val problems = LinkedHashSet<String>()
+        // ANLZ files that exist but failed to read; absent ones are not counted.
+        var unreadable = 0
 
-        /** Direct URI first, listing second. */
-        fun read(path: String): ByteArray? {
+        /**
+         * Direct URI first, listing second. A read failure wins over "not
+         * found" so it is not mistaken for a missing file.
+         */
+        fun <T> readVia(path: String, reader: (Uri) -> Read<T>): Read<T> {
+            var failed: Read<T> = Read.NotFound
             directUri(treeUri, path)?.let { u ->
-                readAll(context, u)?.let { return it }
+                val r = reader(u)
+                if (r is Read.Ok) return r
+                failed = r
             }
-            return resolver.resolve(path)?.let { readAll(context, it.uri) }
+            val doc = resolver.resolve(path) ?: return failed
+            val r = reader(doc.uri)
+            return if (r is Read.NotFound) failed else r
         }
 
+        fun read(path: String): Read<ByteArray> = readVia(path) { readAll(context, it) }
+
         /** Like [read], but streams only the cue lists out of an ANLZ file. */
-        fun readExtCues(path: String): List<RekordboxAnlz.Cue>? {
-            directUri(treeUri, path)?.let { u ->
-                readCues(context, u)?.let { return it }
-            }
-            return resolver.resolve(path)?.let { readCues(context, it.uri) }
+        fun readExtCues(path: String): Read<List<RekordboxAnlz.Cue>> =
+            readVia(path) { readCues(context, it) }
+
+        fun noteUnreadable(path: String, e: Read.IoError) {
+            unreadable++
+            Log.w(TAG, "rekordbox: cannot read $path: ${e.describe()}")
         }
 
         fun locate(path: String): Uri? {
             directUri(treeUri, path)?.let { u ->
                 // Confirm it really opens; a built URI for a missing file
                 // still looks valid until something reads it.
-                runCatching {
-                    context.contentResolver.openAssetFileDescriptor(u, "r")?.use { }
-                }.onSuccess { return u }
+                when (val r = guarded { context.contentResolver.openAssetFileDescriptor(u, "r")?.use { } }) {
+                    is Read.Ok -> return u
+                    is Read.IoError -> Log.w(TAG, "rekordbox: cannot open $path: ${r.describe()}")
+                    Read.NotFound -> {}
+                }
             }
             return resolver.resolve(path)?.uri
         }
 
-        val dbBytes = read(RekordboxPdb.DB_PATH)
-            ?: return Result(0, 0, 0, 0, 0, "no ${RekordboxPdb.DB_PATH} here - not a rekordbox stick")
+        val dbBytes = when (val r = read(RekordboxPdb.DB_PATH)) {
+            is Read.Ok -> r.value
+            Read.NotFound ->
+                return Result(0, 0, 0, 0, 0, "no ${RekordboxPdb.DB_PATH} here - not a rekordbox stick")
+            is Read.IoError -> {
+                Log.w(TAG, "rekordbox: cannot read ${RekordboxPdb.DB_PATH}: ${r.describe()}")
+                return Result(
+                    0, 0, 0, 0, 0,
+                    "Could not read export.pdb (${r.message}). Re-seat the stick; " +
+                        "if the Audio 8 DJ shares the hub, stop audio and retry.",
+                )
+            }
+        }
 
         val tracks = RekordboxPdb.parse(dbBytes)
         if (tracks.isEmpty()) return Result(0, 0, 0, 0, 0, "export.pdb held no tracks")
@@ -221,13 +303,28 @@ object RekordboxImporter {
 
             var analysis: RekordboxAnlz.Analysis? = null
             if (t.analyzePath.isNotEmpty()) {
-                val dat = read(t.analyzePath)?.let { RekordboxAnlz.parse(it) }
+                val dat = when (val r = read(t.analyzePath)) {
+                    is Read.Ok -> RekordboxAnlz.parse(r.value)
+                    Read.NotFound -> null
+                    is Read.IoError -> {
+                        noteUnreadable(t.analyzePath, r)
+                        null
+                    }
+                }
                 // The .EXT holds the nexus-2 cue list with colours and
                 // comments, but is large - mostly waveform data we do not
                 // want. Only pay for it when the .DAT had no cues to give,
                 // and then stream just the cue sections out of it.
                 val extCues = if (dat == null || dat.cues.isEmpty()) {
-                    readExtCues(t.analyzePath.replace(Regex("\\.DAT$", RegexOption.IGNORE_CASE), ".EXT"))
+                    val extPath = t.analyzePath.replace(Regex("\\.DAT$", RegexOption.IGNORE_CASE), ".EXT")
+                    when (val r = readExtCues(extPath)) {
+                        is Read.Ok -> r.value
+                        Read.NotFound -> null
+                        is Read.IoError -> {
+                            noteUnreadable(extPath, r)
+                            null
+                        }
+                    }
                 } else {
                     null
                 }
@@ -292,10 +389,10 @@ object RekordboxImporter {
         Log.i(
             TAG,
             "rekordbox: $added tracks, $withGrid grids, $withCues cued, " +
-                "$playlists playlists, $missing missing",
+                "$playlists playlists, $missing missing, $unreadable unreadable analysis files",
         )
         Log.i(TAG, "rekordbox import: $added tracks in ${(System.nanoTime() - startedNs) / 1_000_000} ms")
-        return Result(added, withGrid, withCues, playlists, missing, null, problems.toList())
+        return Result(added, withGrid, withCues, playlists, missing, null, problems.toList(), unreadable)
     }
 
     /**
