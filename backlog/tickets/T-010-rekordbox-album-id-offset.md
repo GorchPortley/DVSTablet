@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | XS | haiku | low | no (a stick to confirm) | W-01 |
+| DONE | P1 | XS | haiku | low | no (a stick to confirm) | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/RekordboxPdb.kt`.
 
@@ -27,8 +27,13 @@ README lists titles/artists/keys/tempo as verified — not albums.
 - Change the artist call or any other offset.
 
 ## Acceptance
-- [ ] Album id offset matches the spec.
-- [ ] Standard build passes.
+- [x] Album id offset matches the spec.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Re-import the rekordbox stick. Album names in the library match rekordbox.
+
+## Implementation notes (2026-10-04, haiku)
+- Files changed: `app/src/main/java/com/turntablet/dvs/data/RekordboxPdb.kt` (line 263)
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none
