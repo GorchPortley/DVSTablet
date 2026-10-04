@@ -69,8 +69,8 @@ Builds go to the Dropbox root as `TurnTablet-<major.minor>.apk` (old ones kept).
    for the name — duplicates have broken the build before.
 
 ## Testing reality
-- No unit tests yet (W-06 adds a JVM test task). Most verification is: build
-  succeeds + the ticket's static checks.
+- `tools/test.ps1` runs the JVM tests (parsers only so far). Most verification
+  is: build succeeds + the ticket's static checks.
 - Anything audible or USB-related is verified by Adrian on the tablet. Finish
   such tickets as `NEEDS-HW-TEST` and copy the ticket's hardware test into your
   report verbatim — short, numbered, what to press and what to listen for.

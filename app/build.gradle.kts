@@ -86,4 +86,6 @@ dependencies {
     implementation(libs.compose.icons)
     implementation(libs.compose.preview)
     debugImplementation(libs.compose.tooling)
+
+    testImplementation(libs.junit)
 }
