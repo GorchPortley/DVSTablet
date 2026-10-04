@@ -222,24 +222,12 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
 
         if (!libraryView) {
             // ---- waveforms ----
-            vm.decks.forEach { deck ->
+            // vm.decks is replaced ~30x/s, so it is read only inside the
+            // per-deck children below, never in this body.
+            for (i in 0 until DjViewModel.NUM_DECKS) {
                 // The weight has to sit on this wrapper: the two decks
                 // share whatever height is left above the deck panels.
-                Column(Modifier.weight(1f)) {
-                    ScrollingWaveform(
-                        deck = deck,
-                        accent = Palette.deck(deck.index),
-                        secondsVisible = zoomSeconds,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                    )
-                    OverviewWaveform(
-                        deck = deck,
-                        accent = Palette.deck(deck.index),
-                        modifier = Modifier.fillMaxWidth().height(30.dp),
-                        onSeek = { seconds -> NativeEngine.nativeCueTo(deck.index, seconds) },
-                    )
-                    Spacer(Modifier.height(2.dp))
-                }
+                DeckWaveforms(vm, i, zoomSeconds, Modifier.weight(1f))
             }
 
             // ---- decks ----
@@ -247,36 +235,14 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                vm.decks.forEach { deck ->
-                    DeckPanel(
-                        deck = deck,
-                        onLoadRequested = {
-                            vm.selectedTrack?.let { vm.loadToDeck(deck.index, it) }
-                        },
-                        onModeChange = { vm.setMode(deck.index, it) },
-                        onCueTap = { vm.jumpToCue(deck.index, it) },
-                        onCueLongPress = { i ->
-                            if (deck.cues.getOrElse(i) { -1.0 } >= 0) vm.clearCue(deck.index, i)
-                            else vm.setCue(deck.index, i)
-                        },
-                        onAutoLoop = { vm.autoLoop(deck.index, it) },
-                        onBeatJump = { vm.beatJump(deck.index, it) },
-                        onSetGridHere = { vm.setGridHere(deck.index) },
-                        onTapTempo = { vm.tapTempo(deck.index) },
-                        tapBpm = if (vm.tapDeck == deck.index) vm.tapBpm else 0.0,
-                        tapCount = if (vm.tapDeck == deck.index) vm.tapCount else 0,
-                        onTogglePlay = { vm.togglePlay(deck.index) },
-                        onPitch = { vm.nudgeInternalPitch(deck.index, it) },
-                        onClearLoop = { vm.clearLoop(deck.index) },
-                        onRecue = { vm.recue(deck.index) },
-                        modifier = Modifier.weight(1f),
-                    )
+                for (i in 0 until DjViewModel.NUM_DECKS) {
+                    DeckPanelFor(vm, i, Modifier.weight(1f))
                 }
             }
         } else {
             // Browsing should not mean flying blind: keep a strip showing
             // what each deck is playing and how long is left.
-            NowPlayingStrip(vm.decks)
+            NowPlayingStrip(vm)
 
             // ---- library ----
             LibraryPane(
@@ -328,11 +294,16 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
     }
 
     if (showSetup) {
+        // These go through binder to UsbManager/AudioManager, so enumerate
+        // when the sheet opens and on REFRESH, not on every recomposition.
+        var niDevices by remember { mutableStateOf(vm.niDevices(context)) }
+        var outputs by remember { mutableStateOf(vm.outputEndpoints(context)) }
+        var inputs by remember { mutableStateOf(vm.inputEndpoints(context)) }
         SetupSheet(
             audio = vm.audio,
-            niDevices = vm.niDevices(context),
-            outputs = vm.outputEndpoints(context),
-            inputs = vm.inputEndpoints(context),
+            niDevices = niDevices,
+            outputs = outputs,
+            inputs = inputs,
             timecodeFormats = vm.timecodeFormats,
             currentFormat = vm.timecodeFormat,
             phono = vm.phono,
@@ -368,10 +339,77 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             onOutOffset = { vm.applyOutOffsetOverride(context, it) },
             onOutQueueDepth = { vm.applyOutQueueDepth(context, it) },
             onCapture = { vm.captureLoopback(it) },
-            onRefresh = { vm.refreshDiagnostics() },
+            onRefresh = {
+                vm.refreshDiagnostics()
+                niDevices = vm.niDevices(context)
+                outputs = vm.outputEndpoints(context)
+                inputs = vm.inputEndpoints(context)
+            },
             onDismiss = { showSetup = false },
         )
     }
+}
+
+/**
+ * One deck's waveforms. Reading vm.decks here, rather than in DjScreen,
+ * keeps the 30 Hz poll from recomposing the whole screen.
+ */
+@Composable
+private fun DeckWaveforms(
+    vm: DjViewModel,
+    index: Int,
+    zoomSeconds: Double,
+    modifier: Modifier = Modifier,
+) {
+    val deck = vm.decks[index]
+    Column(modifier) {
+        ScrollingWaveform(
+            deck = deck,
+            accent = Palette.deck(index),
+            secondsVisible = zoomSeconds,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        )
+        OverviewWaveform(
+            deck = deck,
+            accent = Palette.deck(index),
+            modifier = Modifier.fillMaxWidth().height(30.dp),
+            onSeek = { seconds -> NativeEngine.nativeCueTo(index, seconds) },
+        )
+        Spacer(Modifier.height(2.dp))
+    }
+}
+
+/**
+ * One deck's control panel. The callbacks capture only the deck index (and
+ * the view model), so they are identical from frame to frame and the pills
+ * and cue buttons are skipped; anything needing live deck state reads
+ * vm.decks[index] when it is called.
+ */
+@Composable
+private fun DeckPanelFor(vm: DjViewModel, index: Int, modifier: Modifier = Modifier) {
+    DeckPanel(
+        deck = vm.decks[index],
+        onLoadRequested = {
+            vm.selectedTrack?.let { vm.loadToDeck(index, it) }
+        },
+        onModeChange = { vm.setMode(index, it) },
+        onCueTap = { vm.jumpToCue(index, it) },
+        onCueLongPress = { i ->
+            if (vm.decks[index].cues.getOrElse(i) { -1.0 } >= 0) vm.clearCue(index, i)
+            else vm.setCue(index, i)
+        },
+        onAutoLoop = { vm.autoLoop(index, it) },
+        onBeatJump = { vm.beatJump(index, it) },
+        onSetGridHere = { vm.setGridHere(index) },
+        onTapTempo = { vm.tapTempo(index) },
+        tapBpm = if (vm.tapDeck == index) vm.tapBpm else 0.0,
+        tapCount = if (vm.tapDeck == index) vm.tapCount else 0,
+        onTogglePlay = { vm.togglePlay(index) },
+        onPitch = { vm.nudgeInternalPitch(index, it) },
+        onClearLoop = { vm.clearLoop(index) },
+        onRecue = { vm.recue(index) },
+        modifier = modifier,
+    )
 }
 
 /**
@@ -379,7 +417,7 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
  * library never means losing sight of how long is left on the record.
  */
 @Composable
-private fun NowPlayingStrip(decks: List<DeckUi>) {
+private fun NowPlayingStrip(vm: DjViewModel) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -387,7 +425,7 @@ private fun NowPlayingStrip(decks: List<DeckUi>) {
             .padding(horizontal = 8.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        decks.forEach { deck ->
+        vm.decks.forEach { deck ->
             val accent = Palette.deck(deck.index)
             val remaining = (deck.duration - deck.position).coerceAtLeast(0.0)
             Row(

@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | M | sonnet | low | tablet only | T-007 |
+| NEEDS-HW-TEST | P2 | M | sonnet | low | tablet only | T-007 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/MainActivity.kt`, `app/src/main/java/com/turntablet/dvs/ui/SetupSheet.kt`, `app/src/main/java/com/turntablet/dvs/ui/DeckPanel.kt`.
 
@@ -32,10 +32,18 @@ recompose at 30 Hz on a budget GPU/CPU:
 - Introduce new state holders or architecture.
 
 ## Acceptance
-- [ ] `DjScreen`'s body no longer reads `vm.decks` directly.
-- [ ] Device enumeration happens only on open/refresh.
-- [ ] Standard build passes.
+- [x] `DjScreen`'s body no longer reads `vm.decks` directly.
+- [x] Device enumeration happens only on open/refresh.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Play two decks: UI animation looks at least as smooth as before; buttons respond.
 2. Open Setup while playing: the device list shows; Refresh updates it.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `app/src/main/java/com/turntablet/dvs/MainActivity.kt` only (SetupSheet.kt and DeckPanel.kt needed no change: with strong skipping, DeckPanel's pills/cue buttons are skipped once the lambdas passed in are stable).
+- DjScreen's body no longer reads `vm.decks`. Per-deck reads moved into new private `DeckWaveforms(vm, index, zoomSeconds)` and `DeckPanelFor(vm, index)`; `NowPlayingStrip` now takes the view model and reads `vm.decks` itself. The DeckPanel callbacks capture only `vm` and `index`; `onCueLongPress` reads `vm.decks[index].cues` at call time. `tapBpm`/`tapCount` (T-023 `tapDeck`) are now read in `DeckPanelFor`.
+- Setup device lists (`niDevices`, `outputs`, `inputs`) are `remember`ed inside the `if (showSetup)` block (so refreshed on open) and re-queried in `onRefresh`.
+- Build: BUILD SUCCESSFUL; `tools/test.ps1`: 29 run, 0 failed.
+- On-device (tablet on USB, no Audio 8): installed, MIX view renders, LOAD pill loads a track to deck 1, Setup lists appear on open and after REFRESH, no crash. gfxinfo A/B was not meaningful: without the Audio 8 (or an audio device) the decks never advance, so nothing recomposes at 30 Hz to measure; real smoothness is left to the hardware test.
+- Deviations from the ticket: none.
