@@ -20,6 +20,20 @@ import androidx.documentfile.provider.DocumentFile
 object RekordboxImporter {
     private const val TAG = "TurnTablet"
 
+    /** Tracks per DB transaction: few enough that the write lock is held well under a second. */
+    private const val CHUNK = 100
+
+    private class CueWrite(val slot: Int, val time: Double, val label: String)
+
+    /** One track, files already read, ready to write. */
+    private class Prepared(
+        val rekordboxId: Int,
+        val entry: TrackEntry,
+        val haveGrid: Boolean,
+        val hasCues: Boolean,
+        val cueWrites: List<CueWrite>,
+    )
+
     data class Result(
         val added: Int,
         val withGrid: Int,
@@ -86,6 +100,7 @@ object RekordboxImporter {
         library: Library,
         onProgress: ((done: Int, total: Int, name: String) -> Unit)? = null,
     ): Result {
+        val startedNs = System.nanoTime()
         val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
             ?: return Result(0, 0, 0, 0, 0, "could not open that folder")
         val resolver = TreeResolver(root)
@@ -129,6 +144,26 @@ object RekordboxImporter {
         // rekordbox track id -> our row id, for the playlists afterwards.
         val idMap = HashMap<Int, Long>()
 
+        // Tracks whose files have been read, waiting for their DB writes.
+        // Reading stays outside the transaction; the writes for each chunk
+        // go in as one so the lock is held briefly, not once per statement.
+        val pending = ArrayList<Prepared>(CHUNK)
+        fun flush() {
+            if (pending.isEmpty()) return
+            library.inTransaction {
+                for (p in pending) {
+                    val rowId = library.upsertTrack(p.entry)
+                    added++
+                    if (p.haveGrid) withGrid++
+                    if (rowId <= 0) continue
+                    idMap[p.rekordboxId] = rowId
+                    for (w in p.cueWrites) library.setCue(rowId, w.slot, w.time, w.label)
+                    if (p.hasCues) withCues++
+                }
+            }
+            pending.clear()
+        }
+
         for ((i, t) in tracks.withIndex()) {
             onProgress?.invoke(i + 1, tracks.size, t.title)
 
@@ -168,53 +203,50 @@ object RekordboxImporter {
             val bpm = if (gridBpm > 0) gridBpm else t.bpm
             val haveGrid = analysis?.beats?.isNotEmpty() == true
 
-            library.upsertTrack(
-                TrackEntry(
-                    id = existing?.id ?: 0,
-                    uri = uriString,
-                    key = Scanner.cacheKey(uriString),
-                    title = t.title.ifEmpty { t.filePath.substringAfterLast('/').substringBeforeLast('.') },
-                    artist = t.artist,
-                    album = t.album,
-                    genre = t.genre,
-                    musicalKey = t.key,
-                    duration = if (t.duration > 0) t.duration.toDouble() else (existing?.duration ?: 0.0),
-                    rate = if (t.sampleRate > 0) t.sampleRate else (existing?.rate ?: 44100),
-                    bpm = if (bpm > 0) bpm else (existing?.bpm ?: 0.0),
-                    firstBeat = if (haveGrid) analysis!!.firstBeat(bpm) else (existing?.firstBeat ?: 0.0),
-                    peak = existing?.peak ?: 0.0,
-                    // A rekordbox grid is as good as our own analysis, so a
-                    // track that arrives with one does not need re-analysing.
-                    analyzed = haveGrid || (existing?.analyzed ?: false),
-                    addedAt = existing?.addedAt ?: System.currentTimeMillis(),
-                    sourceId = sourceId,
-                ),
+            val entry = TrackEntry(
+                id = existing?.id ?: 0,
+                uri = uriString,
+                key = Scanner.cacheKey(uriString),
+                title = t.title.ifEmpty { t.filePath.substringAfterLast('/').substringBeforeLast('.') },
+                artist = t.artist,
+                album = t.album,
+                genre = t.genre,
+                musicalKey = t.key,
+                duration = if (t.duration > 0) t.duration.toDouble() else (existing?.duration ?: 0.0),
+                rate = if (t.sampleRate > 0) t.sampleRate else (existing?.rate ?: 44100),
+                bpm = if (bpm > 0) bpm else (existing?.bpm ?: 0.0),
+                firstBeat = if (haveGrid) analysis!!.firstBeat(bpm) else (existing?.firstBeat ?: 0.0),
+                peak = existing?.peak ?: 0.0,
+                // A rekordbox grid is as good as our own analysis, so a
+                // track that arrives with one does not need re-analysing.
+                analyzed = haveGrid || (existing?.analyzed ?: false),
+                addedAt = existing?.addedAt ?: System.currentTimeMillis(),
+                sourceId = sourceId,
             )
-            added++
-            if (haveGrid) withGrid++
-
-            val row = library.findByUri(uriString) ?: continue
-            idMap[t.id] = row.id
 
             val cues = analysis?.cues.orEmpty()
+            val cueWrites = ArrayList<CueWrite>()
             if (cues.isNotEmpty()) {
                 // Eight slots. Hot cues keep their own letter; memory cues
                 // fill whatever is left, in time order.
                 val used = HashSet<Int>()
                 for (c in cues.filter { it.hotCue in 1..8 }) {
-                    library.setCue(row.id, c.hotCue - 1, c.time, c.comment)
+                    cueWrites.add(CueWrite(c.hotCue - 1, c.time, c.comment))
                     used.add(c.hotCue - 1)
                 }
                 var next = 0
                 for (c in cues.filter { it.hotCue == 0 }) {
                     while (next in used) next++
                     if (next > 7) break
-                    library.setCue(row.id, next, c.time, c.comment)
+                    cueWrites.add(CueWrite(next, c.time, c.comment))
                     used.add(next)
                 }
-                withCues++
             }
+
+            pending.add(Prepared(t.id, entry, haveGrid, cues.isNotEmpty(), cueWrites))
+            if (pending.size >= CHUNK) flush()
         }
+        flush()
 
         val playlists = importPlaylists(dbBytes, idMap, library)
 
@@ -223,6 +255,7 @@ object RekordboxImporter {
             "rekordbox: $added tracks, $withGrid grids, $withCues cued, " +
                 "$playlists playlists, $missing missing",
         )
+        Log.i(TAG, "rekordbox import: $added tracks in ${(System.nanoTime() - startedNs) / 1_000_000} ms")
         return Result(added, withGrid, withCues, playlists, missing, null, problems.toList())
     }
 
@@ -252,6 +285,11 @@ object RekordboxImporter {
             return parts.joinToString(" / ")
         }
 
+        // Crate order is the sort column. A wall-clock stamp per entry would
+        // collide now that inserts are batched, so each entry gets base + its
+        // position. The base is "now" so entries added to an existing crate by
+        // a re-import still land after the ones already there.
+        val sortBase = System.currentTimeMillis()
         var made = 0
         for (node in tree) {
             if (node.isFolder) continue
@@ -259,10 +297,14 @@ object RekordboxImporter {
                 .sortedBy { it.first }
                 .mapNotNull { idMap[it.second] }
             if (trackIds.isEmpty()) continue
-            val crateId = library.crateNamed(fullName(node).ifBlank { "Playlist ${node.id}" })
-            if (crateId <= 0) continue
-            for (tid in trackIds) library.addToCrate(crateId, tid)
-            made++
+            // One transaction per playlist: a commit per playlist, not per entry.
+            val ok = library.inTransaction {
+                val crateId = library.crateNamed(fullName(node).ifBlank { "Playlist ${node.id}" })
+                if (crateId <= 0) return@inTransaction false
+                for ((n, tid) in trackIds.withIndex()) library.addToCrate(crateId, tid, sortBase + n)
+                true
+            }
+            if (ok) made++
         }
         return made
     }

@@ -57,6 +57,11 @@ data class Source(
 class Library(context: Context) {
 
     private val helper = object : SQLiteOpenHelper(context, "library.db", null, 2) {
+        init {
+            // WAL so the UI and analysis keep reading while an import batch commits.
+            setWriteAheadLoggingEnabled(true)
+        }
+
         override fun onCreate(db: SQLiteDatabase) {
             db.execSQL(
                 """
@@ -141,6 +146,22 @@ class Library(context: Context) {
     }
 
     private val db: SQLiteDatabase get() = helper.writableDatabase
+
+    /**
+     * Runs [block] as one transaction. Every statement is otherwise its own
+     * autocommit (journal write + sync), which is what made bulk imports slow.
+     */
+    fun <T> inTransaction(block: () -> T): T {
+        val d = db
+        d.beginTransactionNonExclusive()
+        try {
+            val r = block()
+            d.setTransactionSuccessful()
+            return r
+        } finally {
+            d.endTransaction()
+        }
+    }
 
     companion object {
         /**
@@ -378,10 +399,10 @@ class Library(context: Context) {
         db.delete("crates", "id = ?", a)
     }
 
-    fun addToCrate(crateId: Long, trackId: Long) {
+    fun addToCrate(crateId: Long, trackId: Long, sort: Long = System.currentTimeMillis()) {
         db.execSQL(
             "INSERT OR IGNORE INTO crate_tracks(crate_id, track_id, sort) VALUES(?,?,?)",
-            arrayOf<Any>(crateId, trackId, System.currentTimeMillis()),
+            arrayOf<Any>(crateId, trackId, sort),
         )
     }
 

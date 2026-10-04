@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | sonnet | low | no (a stick to measure) | T-005 |
+| DONE | P1 | M | sonnet | low | no (a stick to measure) | T-005 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt`, `app/src/main/java/com/turntablet/dvs/data/RekordboxImporter.kt`.
 
@@ -47,10 +47,16 @@ scrambles. Fix both together.
 - Change what is imported.
 
 ## Acceptance
-- [ ] Import writes happen inside `inTransaction` chunks.
-- [ ] Imported playlists keep rekordbox order.
-- [ ] Standard build passes.
+- [x] Import writes happen inside `inTransaction` chunks.
+- [x] Imported playlists keep rekordbox order.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Before installing, note how long importing the stick takes; after, compare (logcat line `rekordbox import:` has the number).
 2. Open a rekordbox playlist crate: order matches rekordbox.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `Library.kt` (`inTransaction`, WAL in the open-helper `init`, `addToCrate(..., sort)`), `RekordboxImporter.kt` (chunks of 100, ids from `upsertTrack`, playlist sort, timing log).
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: (1) `inTransaction` uses the class's private `db` getter, since `Library` has no `writableDatabase` member. (2) Playlist sort values are `System.currentTimeMillis()` taken once per import plus the entry index (increasing, from the entry index) rather than the bare index, so entries a re-import adds to an existing crate still sort after the old timestamp-based rows. (3) Each playlist's crate lookup + inserts run in their own transaction (not specified; avoids a commit per entry). `upsertTrack` already returned the row id, so only the importer's second `findByUri` was dropped.
+- Not measured: import time before/after needs the stick (hardware test below is Adrian's).
