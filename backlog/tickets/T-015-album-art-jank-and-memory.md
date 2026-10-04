@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | sonnet | low | no | W-01 |
+| DONE | P1 | M | sonnet | low | no | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/AlbumArt.kt`, `app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt`, `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/audio/TrackDecoder.kt` (trim only), `README.md` (the one "Eviction removes the art" sentence).
 
@@ -40,10 +40,16 @@
 - Change the 256 px thumbnail size or the art file format.
 
 ## Acceptance
-- [ ] No `BitmapFactory` call runs during composition.
-- [ ] Selecting a track whose art is cached does not bump `artGeneration`.
-- [ ] Standard build passes.
+- [x] No `BitmapFactory` call runs during composition.
+- [x] Selecting a track whose art is cached does not bump `artGeneration`.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. In the library, tap through 10 tracks quickly: no stutter.
 2. Scroll fast through a long list: covers fill in without jank.
+
+## Implementation notes (2026-10-04, Sonnet 5.5)
+- Files changed: `data/AlbumArt.kt`, `ui/LibraryPane.kt`, `DjViewModel.kt`, `audio/TrackDecoder.kt`, `README.md`.
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: small additions inside the ticket's intent. (a) `Cover`'s `produceState` also resets `value = AlbumArt.cached(trackKey)` first, so a recycled row does not show the previous track's art while the new one loads. (b) In `ensure`'s exception path the half-written `.art` is deleted (previously the empty marker overwrote it). (c) An undecodable embedded picture (bytes arrive but are not an image) writes no marker file; it is only remembered in the in-memory `known` set for the run.
+- Smoke test (SM-T510, release build installed over USB, Audio 8 not attached): library opened, scrolled ~10 screens, 3 tracks selected, one loaded to deck 1; no crash (`logcat -b crash` empty), no TurnTablet errors or exceptions, app still running. Art rows (e.g. "Revolver") draw art, others show the placeholder. gfxinfo frame stats during uiautomator polling were not meaningful, so jank improvement is left to Adrian's hardware test above.

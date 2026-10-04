@@ -684,8 +684,14 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             }
             // Pulling the cover here means browsing fills the art cache in
             // the background, without a scroll ever waiting on a decode.
+            // Only bump the generation when art really appeared: every bump
+            // makes each visible row re-check its cover.
+            val artFile = AlbumArt.file(cache.cacheDir, t.key)
+            val hadArt = artFile.exists()
             AlbumArt.ensure(getApplication(), cache.cacheDir, t.key, t.uri)
-            withContext(Dispatchers.Main) { artGeneration++ }
+            if (!hadArt && artFile.length() > 0L) {
+                withContext(Dispatchers.Main) { artGeneration++ }
+            }
             ensureDecoded(t, isCancelled = { !isActive })
             Waveform.load(cache.waveformFile(t.key))?.let { wf ->
                 withContext(Dispatchers.Main) {

@@ -11,7 +11,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.runtime.produceState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import com.turntablet.dvs.data.AlbumArt
@@ -405,7 +407,12 @@ private fun Cover(
     generation: Int,
     size: Dp,
 ) {
-    val bmp = remember(trackKey, generation) { AlbumArt.load(artDir, trackKey) }
+    // Decoded off the main thread; a row already in the memory cache draws
+    // its art on the first frame with no I/O.
+    val bmp by produceState(AlbumArt.cached(trackKey), trackKey, generation) {
+        value = AlbumArt.cached(trackKey)
+        value = withContext(Dispatchers.IO) { AlbumArt.load(artDir, trackKey) }
+    }
     Box(
         Modifier
             .size(size)
@@ -413,9 +420,10 @@ private fun Cover(
             .background(Palette.Background),
         contentAlignment = Alignment.Center,
     ) {
-        if (bmp != null) {
+        val img = bmp
+        if (img != null) {
             Image(
-                bitmap = bmp.asImageBitmap(),
+                bitmap = img,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),

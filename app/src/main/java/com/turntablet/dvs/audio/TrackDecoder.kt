@@ -295,10 +295,10 @@ class PcmCache(context: Context, private val maxBytes: Long = 8L * 1024 * 1024 *
             if (key == keepKey) continue
             total -= f.length()
             f.delete()
-            // The waveform and art belong to the same track; leaving them
-            // behind would slowly fill the cache with orphans.
+            // The waveform belongs to the PCM; leaving it behind would slowly
+            // fill the cache with orphans. Art is kept: a thumbnail is tiny
+            // and re-extracting it needs the source, which may be unplugged.
             File(dir, "$key.wf").delete()
-            File(dir, "$key.art").delete()
         }
     }
 }

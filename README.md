@@ -331,7 +331,8 @@ Art is cached beside the decoded PCM at thumbnail size (256 px longest edge).
 A full-size cover from a modern release can be a megabyte or more and nothing
 displays it larger than a couple of hundred pixels, so keeping originals
 would cost far more disk and decode time than it is worth. Eviction removes
-the art and waveform along with the PCM, rather than leaving orphans.
+the waveform along with the PCM; the art is kept, since a thumbnail is tiny
+and re-extracting it needs the source, which may be an unplugged stick.
 
 A track with no embedded picture gets a zero-length marker file, so the
 retriever is not reopened for it on every scroll. Worth knowing: much
