@@ -63,3 +63,4 @@ implementation stays with cheap models.
 
 - [from T-012] app/src/test/java/com/turntablet/dvs/data/RekordboxAnlzTest.kt: no coverage for `RekordboxAnlz.parseCues(FileChannel)`; add a test that writes the existing `anlz(...)` fixtures to a temp file and asserts `parseCues` equals `parse(...).cues` (incl. a truncated file and a zero-length section).
 - [from T-019] MainActivity.kt LibraryPane args in DjScreen: `vm.previewPosition`/`previewPlaying` are read in DjScreen's body, so the whole screen still recomposes ~30x/s while a library preview plays; same child-composable treatment would fix it.
+- [from W-07] app/build.gradle.kts: the debug buildType has no applicationIdSuffix, so a debug APK (same applicationId, same debug signing key as the release) replaces the release install; a `.debug` suffix would let both coexist and make on-device debug testing safe.

@@ -79,6 +79,14 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         const val NUM_DECKS = 2
         private const val TAG = "TurnTablet"
         private const val SCOPE_POINTS = 192
+
+        /**
+         * The live ViewModel, for the debug-only adb command receiver in
+         * src/debug (W-07). Written by init/onCleared; nothing in main reads
+         * it and release builds contain no receiver, so it is inert there.
+         */
+        @Volatile
+        var debugHost: DjViewModel? = null
     }
 
     val library = Library(app)
@@ -216,6 +224,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         refreshCrates()
         refreshSources()
         startPolling()
+        debugHost = this
     }
 
     // ---- polling --------------------------------------------------------
@@ -1324,6 +1333,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        if (debugHost === this) debugHost = null
         pollJob?.cancel()
         NativeEngine.nativeStopDevice()
         UsbAudio.closeConnection()

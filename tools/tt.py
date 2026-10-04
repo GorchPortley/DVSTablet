@@ -6,8 +6,10 @@ Stdlib only (Python 3.13). Every UI action resolves its target from a fresh
 `python tools/tt.py --help` for the command list.
 """
 import argparse
+import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -23,6 +25,8 @@ WIRELESS = "192.168.1.16:5555"
 PKG = "com.turntablet.dvs"
 CAPTURE_PATH = "/storage/emulated/0/Android/data/com.turntablet.dvs/files/capture.raw"
 LOG_TAG = "TurnTablet"
+DEBUG_ACTION = "com.turntablet.dvs.DEBUG"  # W-07: debug builds only
+DEBUG_WAIT = 6  # seconds to wait for the app's reply line
 UI_DUMP = "/sdcard/tt_ui.xml"
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_APK = os.path.join(REPO, "app", "build", "outputs", "apk", "release",
@@ -379,6 +383,41 @@ def cmd_capture(args):
     return 0
 
 
+def cmd_cmd(args):
+    """W-07: send one command to the debug build's receiver and print its reply."""
+    extras = {"cmd": args.dbg}
+    if args.dbg == "set":
+        extras.update(key=args.key, value=args.value)
+    elif args.dbg == "capture":
+        extras["pair"] = args.pair
+        if args.seconds is not None:
+            extras["seconds"] = args.seconds
+    elif args.dbg == "tone":
+        extras["on"] = args.state
+    nonce = os.urandom(4).hex()
+    extras["id"] = nonce
+    flags = " ".join(f"--es {k} {shlex.quote(str(v))}" for k, v in extras.items())
+    # -p makes the broadcast explicit to our package, so Android 8+'s
+    # implicit-broadcast limits on manifest receivers do not drop it.
+    out = sh(f"am broadcast -p {PKG} -a {DEBUG_ACTION} {flags}").out
+    if "Broadcast completed" not in out:
+        raise Fail(f"am broadcast failed: {out.strip()}")
+    deadline = time.time() + DEBUG_WAIT
+    while True:
+        for line in tag_log():
+            if f'"id":"{nonce}"' in line:
+                reply = line.split(f"{LOG_TAG}: ", 1)[-1].strip()
+                print(reply)
+                try:
+                    return 0 if json.loads(reply.split(" ", 1)[1]).get("ok", True) else 1
+                except (IndexError, ValueError):
+                    return 0
+        if time.time() > deadline:
+            raise Fail(f"no reply from the app within {DEBUG_WAIT} s: the channel exists only in a "
+                       "debug build (release has no receiver), and the app must be running")
+        time.sleep(0.3)
+
+
 def cmd_version(args):
     v = installed_version()
     if not v:
@@ -431,6 +470,22 @@ def build_parser():
                     help="expected capture length; gives up after this + 10 s (default 16)")
     sp.add_argument("--pair", default="CAPTURE 5/6", help='chip label (default "CAPTURE 5/6")')
     add("version", cmd_version, "print the installed versionName/versionCode")
+    sp = add("cmd", cmd_cmd, "debug builds only: send a command over the app's adb broadcast channel "
+                             "and print its one-line reply",
+             epilog="state prints `STATE {json}`; set/capture/tone print `ACK {json}` (exit 1 if not ok). "
+                    "set keys: rate buffer block queue alignment outoffset format phono ramp "
+                    "gain.N inpair.N outpair.N swap.N. A debug APK shares the release applicationId, "
+                    "so installing one replaces the release install.")
+    dbg = sp.add_subparsers(dest="dbg", metavar="DEBUG_COMMAND", required=True)
+    dbg.add_parser("state", help="device, rate and per-deck mode/loaded/playing/position/bpm as JSON")
+    d = dbg.add_parser("set", help="apply a Setup-sheet setting (e.g. `set rate 48000`)")
+    d.add_argument("key")
+    d.add_argument("value")
+    d = dbg.add_parser("capture", help="start a loopback capture (as the Setup CAPTURE chip does)")
+    d.add_argument("--pair", type=int, default=2, help="input pair 0-3, 0 = inputs 1/2 (default 2 = 5/6)")
+    d.add_argument("--seconds", type=float, help="capture length (default: the app's own)")
+    d = dbg.add_parser("tone", help="test tone on or off")
+    d.add_argument("state", choices=["on", "off"])
     return p
 
 
