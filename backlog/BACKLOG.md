@@ -59,7 +59,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 23 | [T-024](tickets/T-024-cue-db-writes-off-main.md) | Cue DB writes off the main thread | P2 | XS | haiku | no | W-01 | DONE |
 | 24 | [T-026](tickets/T-026-coroutine-robustness.md) | Background jobs: error handling and re-entry guards | P2 | S | sonnet | no | T-003 | TODO |
 | 25 | [T-021](tickets/T-021-library-search-debounce.md) | Library search shows stale results | P2 | S | sonnet | no | W-01 | TODO |
-| 26 | [T-022](tickets/T-022-grid-nudge-race.md) | Rapid grid nudges lost / out of order | P2 | S | sonnet | no | W-01 | TODO |
+| 26 | [T-022](tickets/T-022-grid-nudge-race.md) | Rapid grid nudges lost / out of order | P2 | S | sonnet | no | W-01 | DONE |
 | 27 | [T-023](tickets/T-023-tap-tempo-per-deck.md) | Tap tempo state shared between decks | P2 | S | sonnet | no | W-01 | TODO |
 | 28 | [T-018](tickets/T-018-reset-engine-on-viewmodel-clear.md) | Old tracks stay live after back-out and reopen | P2 | XS | haiku | no | T-004 | TODO |
 | 29 | [T-012](tickets/T-012-rekordbox-anlz-streaming-read.md) | Stop reading whole .EXT files / export.pdb twice | P2 | M | sonnet | no | T-011 | TODO |

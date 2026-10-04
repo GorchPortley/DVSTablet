@@ -935,7 +935,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(cues = it.cues.toMutableList().also { c -> c[index] = pos })
         }
         d.track?.let { track ->
-            viewModelScope.launch(Dispatchers.IO) {
+            viewModelScope.launch(dbWriter) {
                 library.setCue(track.id, index, pos)
             }
         }
@@ -949,7 +949,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(cues = it.cues.toMutableList().also { c -> c[index] = -1.0 })
         }
         decks[deckIndex].track?.let { track ->
-            viewModelScope.launch(Dispatchers.IO) {
+            viewModelScope.launch(dbWriter) {
                 library.clearCue(track.id, index)
             }
         }
@@ -982,6 +982,23 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         NativeEngine.nativeSetLoopEnabled(deckIndex, on)
 
     // ---- track editing --------------------------------------------------
+
+    /**
+     * Cue and beat-grid writes run here, one at a time and in the order they
+     * were issued, so a quick run of edits cannot land in the database out of
+     * order. In-memory state is updated on Main before the write is queued.
+     */
+    private val dbWriter = Dispatchers.IO.limitedParallelism(1)
+
+    /**
+     * The freshest in-memory copy of [track]. A UI callback can hold the
+     * entry from before the previous edit was applied, and a grid edit
+     * computed from that would silently drop the previous one.
+     */
+    private fun currentTrack(track: TrackEntry): TrackEntry =
+        selectedTrack?.takeIf { it.id == track.id }
+            ?: decks.firstNotNullOfOrNull { d -> d.track?.takeIf { it.id == track.id } }
+            ?: track
 
     /**
      * Overrides the detected tempo. Analysis gets most tracks right but
@@ -1021,13 +1038,12 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
         val first = foldToBar(livePos, track.bpm)
         val updated = track.copy(firstBeat = first)
-        NativeEngine.nativeSetBeatGrid(deckIndex, updated.bpm, first)
-        viewModelScope.launch(Dispatchers.IO) {
+        // In-memory state and the engine first (applyTrackEdit pushes the
+        // grid to every deck holding the track), then queue the write.
+        applyTrackEdit(updated)
+        viewModelScope.launch(dbWriter) {
             library.updateAnalysis(updated.id, updated.bpm, first, updated.peak, updated.duration)
-            withContext(Dispatchers.Main) {
-                applyTrackEdit(updated)
-                refreshLibrary()
-            }
+            withContext(Dispatchers.Main) { refreshLibrary() }
         }
     }
 
@@ -1041,8 +1057,9 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      * adjustment that makes the anchor usable.
      */
     fun nudgeGrid(track: TrackEntry, seconds: Double) {
-        if (track.bpm <= 0) return
-        applyGrid(track, track.bpm, foldToBar(track.firstBeat + seconds, track.bpm))
+        val cur = currentTrack(track)
+        if (cur.bpm <= 0) return
+        applyGrid(cur, cur.bpm, foldToBar(cur.firstBeat + seconds, cur.bpm))
     }
 
     /**
@@ -1066,26 +1083,22 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Nudges the grid by a fraction of a beat, for musical rather than absolute moves. */
     fun nudgeGridBeats(track: TrackEntry, beats: Double) {
-        if (track.bpm <= 0) return
-        nudgeGrid(track, beats * 60.0 / track.bpm)
+        val cur = currentTrack(track)
+        if (cur.bpm <= 0) return
+        nudgeGrid(cur, beats * 60.0 / cur.bpm)
     }
 
     /** Writes a grid change through to the database and to any deck playing it. */
     private fun applyGrid(track: TrackEntry, bpm: Double, firstBeat: Double) {
         val updated = track.copy(bpm = bpm, firstBeat = firstBeat, analyzed = true)
-        // Reach the decks first: the edit should be audible on the next loop,
-        // not after a database round trip.
-        for (i in decks.indices) {
-            if (decks[i].track?.id == track.id) {
-                NativeEngine.nativeSetBeatGrid(i, bpm, firstBeat)
-            }
-        }
-        viewModelScope.launch(Dispatchers.IO) {
+        // In-memory state and the decks first (applyTrackEdit pushes the grid
+        // to the engine): the edit should be audible on the next loop, not
+        // after a database round trip, and the next tap must build on it.
+        applyTrackEdit(updated)
+        // Absolute values, queued in order, so the last tap is the last write.
+        viewModelScope.launch(dbWriter) {
             library.updateAnalysis(updated.id, bpm, firstBeat, updated.peak, updated.duration)
-            withContext(Dispatchers.Main) {
-                applyTrackEdit(updated)
-                refreshLibrary()
-            }
+            withContext(Dispatchers.Main) { refreshLibrary() }
         }
     }
 
