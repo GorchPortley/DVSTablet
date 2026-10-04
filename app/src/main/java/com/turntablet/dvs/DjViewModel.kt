@@ -358,6 +358,10 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setAudioError(errorMessage: String) {
+        audio = audio.copy(error = errorMessage)
+    }
+
     private fun refreshAudioStatus(ok: Boolean) {
         audio = AudioStatus(
             connected = ok,

@@ -79,7 +79,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 37 | [T-032](tickets/T-032-no-signal-stuck-after-runout.md) | "Not locked" stuck after the run-out | P3 | XS | haiku | yes | W-01 | NEEDS-HW-TEST |
 | 38 | [T-028](tickets/T-028-capture-buffer-race.md) | Diagnostic capture can write into freed memory | P3 | S | sonnet | yes | T-001 | TODO |
 | 39 | [T-029](tickets/T-029-aaudio-robustness.md) | Android-audio path: disconnect detection, callback allocation | P3 | S | sonnet | no | T-017 | TODO |
-| 40 | [T-030](tickets/T-030-request-record-audio-permission.md) | Request RECORD_AUDIO for Android-audio input | P3 | S | haiku | no | W-01 | TODO |
+| 40 | [T-030](tickets/T-030-request-record-audio-permission.md) | Request RECORD_AUDIO for Android-audio input | P3 | S | haiku | no | W-01 | DONE |
 | 41 | [T-034](tickets/T-034-native-release-optimisation-flags.md) | Release native code builds at -O2, not -O3 | P3 | S | sonnet | yes | W-02 | TODO |
 | 42 | [W-07](tickets/W-07-debug-adb-command-channel.md) | Debug-only adb command channel | P3 | M | sonnet | no | W-04 | TODO |
 | 43 | [W-08](tickets/W-08-local-reference-sources.md) | Keep reference sources locally | P3 | S | haiku | no | W-01 | TODO |

@@ -1,10 +1,13 @@
 package com.turntablet.dvs
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
+import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -91,6 +94,8 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
     var showSetup by remember { mutableStateOf(false) }
     var zoomSeconds by remember { mutableStateOf(8.0) }
     var libraryView by remember { mutableStateOf(false) }
+    var pendingAudioOut by remember { mutableStateOf(0) }
+    var pendingAudioInp by remember { mutableStateOf(0) }
 
     val folderPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree(),
@@ -118,6 +123,17 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 )
             }
             vm.importRekordbox(context, uri)
+        }
+    }
+
+    val recordAudioLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            vm.connectAndroidAudio(pendingAudioOut, pendingAudioInp)
+        } else {
+            vm.connectAndroidAudio(pendingAudioOut, -1)
+            vm.setAudioError("Microphone permission is needed for timecode input")
         }
     }
 
@@ -326,7 +342,23 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             outOffsetOverride = vm.outOffsetOverride,
             outQueueDepth = vm.outQueueDepth,
             onConnectNi = { vm.connectNativeInstruments(context, it.device) },
-            onConnectAndroid = { out, inp -> vm.connectAndroidAudio(out, inp) },
+            onConnectAndroid = { out, inp ->
+                if (inp != -1) {
+                    val hasPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasPermission) {
+                        vm.connectAndroidAudio(out, inp)
+                    } else {
+                        pendingAudioOut = out
+                        pendingAudioInp = inp
+                        recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                } else {
+                    vm.connectAndroidAudio(out, inp)
+                }
+            },
             onDisconnect = { vm.disconnectAudio() },
             onFormatChange = { vm.setTimecode(it, vm.phono) },
             onPhonoChange = { vm.setTimecode(vm.timecodeFormat, it) },

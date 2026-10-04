@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P3 | S | haiku | low | no | W-01 |
+| DONE | P3 | S | haiku | low | no | W-01 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/MainActivity.kt`, `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`.
 
@@ -20,5 +20,10 @@ interface cannot work. (The Audio 8 DJ path uses USB directly and is unaffected.
    connect output-only and set the status to "Microphone permission is needed for timecode input".
 
 ## Acceptance
-- [ ] Choosing an Android-audio input prompts for the permission once.
-- [ ] Standard build passes.
+- [x] Choosing an Android-audio input prompts for the permission once.
+- [x] Standard build passes.
+
+## Implementation notes (2026-10-04, Haiku)
+- Files changed: MainActivity.kt, DjViewModel.kt
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none
