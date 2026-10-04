@@ -74,7 +74,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 ## Wave 5 — low priority
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 35 | [T-033](tickets/T-033-remove-unused-dependencies.md) | Remove unused heavy dependencies | P3 | XS | haiku | no | W-02 | TODO |
+| 35 | [T-033](tickets/T-033-remove-unused-dependencies.md) | Remove unused heavy dependencies | P3 | XS | haiku | no | W-02 | DONE |
 | 36 | [T-035](tickets/T-035-library-indices-and-delete-source.md) | DB indices; deleteSource deletes while iterating | P3 | S | sonnet | no | T-011 | TODO |
 | 37 | [T-032](tickets/T-032-no-signal-stuck-after-runout.md) | "Not locked" stuck after the run-out | P3 | XS | haiku | yes | W-01 | TODO |
 | 38 | [T-028](tickets/T-028-capture-buffer-race.md) | Diagnostic capture can write into freed memory | P3 | S | sonnet | yes | T-001 | TODO |

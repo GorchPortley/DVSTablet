@@ -83,9 +83,6 @@ dependencies {
     implementation(libs.compose.graphics)
     implementation(libs.compose.foundation)
     implementation(libs.compose.material3)
-    implementation(libs.compose.icons)
-    implementation(libs.compose.preview)
-    debugImplementation(libs.compose.tooling)
 
     testImplementation(libs.junit)
 }
