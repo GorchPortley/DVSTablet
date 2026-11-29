@@ -14,3 +14,4 @@ build/
 keystore.properties
 reference/
 __pycache__/
+*.idsig

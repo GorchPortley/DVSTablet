@@ -167,7 +167,9 @@ fi
 if [[ -n "$KS" ]]; then
     say "Signing with the supplied keystore"
     PASS="${TURNTABLET_KEYSTORE_PASS:-android}"
-    "${APKSIGNER[@]}" sign --ks "$KS" --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
+    # No v4 signature: it is a separate .idsig file, only used for streamed
+    # adb installs, and would litter dist/.
+    "${APKSIGNER[@]}" sign --v4-signing-enabled false --ks "$KS" --ks-pass "pass:$PASS" --key-pass "pass:$PASS" \
         --ks-key-alias "${TURNTABLET_KEY_ALIAS:-androiddebugkey}" "$OUT" 2>/dev/null \
         || die "apksigner could not sign with the supplied keystore (wrong password or alias?)"
 fi
