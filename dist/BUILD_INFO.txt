@@ -1,0 +1,9 @@
+TurnTablet 0.45.0 (versionCode 45)
+Built:        2026-11-29 07:28 UTC
+From commit:  bde3247 on feature/plex
+APK SHA-256:  006f12cd1539dc252eec723f707bc0116d7fc032c50e291e71d1f2886dd7a781
+Signing cert: 10ca0850ed88a00366a10d689e0a6604e34422928ee138d4f5f92af47aa8b078
+Tablet key:   yes - installs over the app on the tablet
+
+Install: download TurnTablet.apk on the tablet (GitHub -> dist/ -> TurnTablet.apk ->
+"View raw" / download) and open it, or from a PC: adb install -r TurnTablet.apk
