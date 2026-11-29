@@ -2,12 +2,16 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| BLOCKED | P2 | XL | opus | high | yes (the DJM itself, on the bench) | — |
+| TODO | P2 | XL | opus | high | yes (a DJM, borrowed - see below) | — |
 
-**Blocked on:** which DJM Adrian has. Do not start until the ticket names one
-device and he can test it. Write the design for that device first.
+**Target (Adrian, 2026-11-29):** friends bring their own setups, so the
+hardware varies and is only on hand now and then. **DJM-750MK2 first** (and the
+original DJM-750 if the Linux tables cover it), then the rest of the table
+below, all through one table-driven driver. Because test time is scarce, the
+driver must explain itself when it fails (see step 5).
 
-**Files you may touch (when unblocked):** new `app/src/main/cpp/pioneer_djm.{h,cpp}`,
+**Files you may touch:** new `app/src/main/cpp/pioneer_djm.{h,cpp}`,
+new `app/src/test/...` or native test sources for the packing code,
 `app/src/main/cpp/CMakeLists.txt`, `app/src/main/cpp/jni_bridge.cpp`,
 `app/src/main/java/com/turntablet/dvs/NativeEngine.kt`,
 `app/src/main/java/com/turntablet/dvs/audio/Devices.kt`,
@@ -44,13 +48,44 @@ Audio 8.
 - Timecode: xwax `pioneer_a`/`pioneer_b` (rekordbox control vinyl), 1000 Hz,
   20 bit, `SWITCH_POLARITY`; already in our decoder.
 
-## Shape of the work (for the device named)
-Reuse the caiaq pattern: claim the interface over usbdevfs, select the alt
-setting, send the routing SET_FEATURE calls, stream ISO in/out with output
-packets mirroring input packet sizes, unpack/pack S24_3LE at N channels into
-the engine's deck pairs. Start with the 250MK2/450 (8 ch, 48 kHz) if Adrian has
-either; the S11's split interfaces need extra handling. All of it is
-hardware-verified only; obey CLAUDE.md rules 1 and 5 on the streaming thread.
+## What to build
+1. A device table (USB id -> interface/alt numbers, endpoint addresses, channel
+   counts in/out, rates, routing option codes) filled from the Linux
+   `quirks-table.h` and `mixer_quirks.c` entries for: 750MK2, 750, 250MK2, 450,
+   900NXS2, A9, V10 (S11 only if its split interfaces fit cleanly; otherwise
+   leave it out and say so). Cite the kernel source lines in comments.
+2. Streaming on the caiaq pattern (`caiaq.cpp` is the model to copy, and its
+   README lessons apply): claim the interface over usbdevfs, set the alt
+   setting, ISO in/out URBs, output packets sized from the input packets
+   (implicit feedback), S24_3LE packed at N channels <-> the engine's float
+   deck pairs. Device-clocked like caiaq; reuse its credit/cushion approach.
+3. Routing at connect: SET_FEATURE vendor requests so each deck's capture pair
+   carries that channel's phono/line input (the control tone), and each deck's
+   playback pair goes to that mixer channel's USB input. Map the existing
+   Setup "Channel routing" choices onto the mixer's channels.
+4. Setup: Pioneer mixers appear in the same list as the NI interface, with
+   permission handled the same way; `usb_device_filter.xml` gains vendor 0x2b73
+   (and 0x08e4 if the older ids use it).
+5. **Probe report**, because hardware time is rare: a Setup button that, for
+   any attached USB device, writes `files/usb-probe.txt` (full descriptors,
+   alt settings, endpoints, the table entry matched, each control request sent
+   and its result, the first second of stream counters) and shows where it
+   went. Whoever has the mixer runs it once; the file comes back to an agent.
+6. JVM or native unit tests for the S24_3LE pack/unpack and the channel maps.
+
+## Do NOT
+- Change the caiaq driver or its output scheduling (rule 5), or the AAudio path.
+- Allocate, lock, log or do file I/O on the streaming thread (rule 1).
+
+## Acceptance
+- [ ] Builds; packing tests pass; with no Pioneer device attached nothing changes.
+- [ ] Probe report works on the Audio 8 (proves the descriptor dump path on real hardware).
+
+## Hardware test (Adrian, with a borrowed DJM-750MK2)
+1. Tablet + DJM over USB (powered hub if needed). Setup lists the mixer; tap it, grant permission.
+2. Run the probe report and keep the file whatever happens next.
+3. Decks on channels 1 and 2 with rekordbox control vinyl (`pioneer_a`/`pioneer_b`) or Serato: scope shows a circle, decks track.
+4. Each deck's audio comes up on its mixer channel; no crackle over a few minutes.
 
 ## Sources
 - https://rekordbox.com/en/support/hardware-unlock/
