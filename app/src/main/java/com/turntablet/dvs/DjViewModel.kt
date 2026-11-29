@@ -2022,6 +2022,14 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         if (internal) pushMixerState()
         internalMixer = internal
         NativeEngine.nativeSetMixerEnabled(internal)
+        settings.putBool(Settings.OUTPUT_INTERNAL_MIXER, internal)
+    }
+
+    // Its own init block, placed after the mixer state it touches: the main
+    // init runs before these properties exist, so restoring there would read
+    // uninitialised delegates.
+    init {
+        if (settings.getBool(Settings.OUTPUT_INTERNAL_MIXER, false)) selectOutputMode(true)
     }
 
     private fun pushMixerState() {

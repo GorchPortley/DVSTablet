@@ -31,6 +31,7 @@ class Settings(context: Context) {
         const val LIBRARY_SCROLL = "library_scroll"
         const val LIBRARY_VIEW = "library_view"
         const val ZOOM_SECONDS = "zoom_seconds"
+        const val OUTPUT_INTERNAL_MIXER = "output_internal_mixer"
 
         fun inputPair(deck: Int) = "input_pair_$deck"
         fun outputPair(deck: Int) = "output_pair_$deck"
