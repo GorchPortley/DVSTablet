@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P3 | S | sonnet | low | yes | T-001 |
+| NEEDS-HW-TEST | P3 | S | sonnet | low | yes | T-001 |
 
 **Files you may touch:** `app/src/main/cpp/engine.cpp`, `app/src/main/cpp/engine.h`.
 
@@ -23,8 +23,13 @@ quick capture taps (or a new capture while one is stalled) can corrupt the heap.
    bounds-checks against the fixed buffer size.
 
 ## Acceptance
-- [ ] `capture_` is never resized after first allocation.
-- [ ] Standard build passes.
+- [x] `capture_` is never resized after first allocation.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Setup → CAPTURE 5/6 twice quickly, then once more after it finishes: no crash; the capture file still pulls and analyses.
+
+## Implementation notes (2026-11-29, sonnet)
+- Files changed: app/src/main/cpp/engine.cpp, app/src/main/cpp/engine.h
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: fixed capacity is 16 s of stereo at 96 kHz (no UI max exists; seconds is clamped to it); added a start-side mutex and a capLimit_ atomic so a requested shorter length still ends the capture. captureFill_ is atomic and the audio thread loads it once per block.
