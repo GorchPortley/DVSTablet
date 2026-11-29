@@ -39,7 +39,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 13 | [T-010](tickets/T-010-rekordbox-album-id-offset.md) | rekordbox album id read from the wrong offset | P1 | XS | haiku | no | W-01 | DONE |
 | 14 | [T-011](tickets/T-011-rekordbox-import-transactions.md) | Speed up rekordbox import (transactions, playlist order) | P1 | M | sonnet | no | T-005 | DONE |
 | 15 | [T-015](tickets/T-015-album-art-jank-and-memory.md) | Album art jank, full-size decodes, lost art | P1 | M | sonnet | no | W-01 | DONE |
-| 16 | [T-016](tickets/T-016-persist-settings.md) | Persist settings and auto-connect | P1 | M | sonnet | yes | T-001 | TODO |
+| 16 | [T-016](tickets/T-016-persist-settings.md) | Persist settings, library/page state; auto-connect | P1 | M | sonnet | tab | — | TODO |
 | 17 | [T-017](tickets/T-017-usb-attach-detach-handling.md) | Unplug/replug handling for the Audio 8 | P1 | M | sonnet | yes | T-016 | TODO |
 
 **Checkpoint B →** `/ship`, run the hardware tests, re-analyse a few known-BPM tracks (T-008), re-import the rekordbox stick (T-010/T-011).
@@ -88,6 +88,14 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
 | 44 | [T-036](tickets/T-036-rekordbox-usb-export.md) | Write a rekordbox-compatible USB stick from the tablet | P2 | L | opus | yes | — | TODO |
+
+| # | ID | Title | P | Size | Model | HW | Depends on | Status |
+|---|---|---|---|---|---|---|---|---|
+| 45 | [T-037](tickets/T-037-alphabet-jump-bar.md) | A-Z jump bar for long lists | P2 | S | sonnet | tab | — | TODO |
+
+| # | ID | Title | P | Size | Model | HW | Depends on | Status |
+|---|---|---|---|---|---|---|---|---|
+| 46 | [T-038](tickets/T-038-waveform-drag.md) | Drag the waveforms to move through the track | P2 | S | sonnet | tab | — | TODO |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
