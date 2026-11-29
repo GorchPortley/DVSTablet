@@ -12,9 +12,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.Canvas as ComposeCanvas
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -145,24 +153,33 @@ fun ScrollingWaveform(
         if (wf != null && wf.bucketCount > 0) {
             val spb = wf.secondsPerBucket
             val step = 2f
-            var x = 0f
-            while (x < w) {
-                val t = deck.position + (x / w - 0.5) * secondsVisible
-                if (t >= 0) {
-                    val b = (t / spb).toInt()
-                    if (b in 0 until wf.bucketCount) {
-                        val peak = wf.peak(b) / 255f
-                        val c = bandColor(wf.low(b), wf.mid(b), wf.high(b))
-                        val half = (peak * (h / 2f - 2f)).coerceAtLeast(0.5f)
-                        drawLine(
-                            color = c,
-                            start = Offset(x, mid - half),
-                            end = Offset(x, mid + half),
-                            strokeWidth = step,
-                        )
-                    }
+            // Columns sit on a fixed grid of absolute track time, so a column
+            // always covers the same buckets and only its x shifts smoothly.
+            // Each column takes the max over every bucket it covers.
+            val colDur = step.toDouble() / w * secondsVisible
+            val t0 = floor(deck.position / colDur) * colDur
+            val half0 = ceil(w / step / 2.0).toInt() + 1
+            for (k in -half0..half0) {
+                val t = t0 + k * colDur
+                if (t + colDur < 0) continue
+                val x = (((t - deck.position) / secondsVisible + 0.5) * w).toFloat()
+                if (x < -step || x > w + step) continue
+                val b0 = floor(t / spb).toInt().coerceAtLeast(0)
+                val b1 = floor((t + colDur) / spb).toInt().coerceAtLeast(b0)
+                if (b0 >= wf.bucketCount) continue
+                val bEnd = min(wf.bucketCount - 1, b1)
+                var pk = 0; var lo = 0; var md = 0; var hi = 0
+                for (i in b0..bEnd) {
+                    pk = max(pk, wf.peak(i))
+                    lo = max(lo, wf.low(i)); md = max(md, wf.mid(i)); hi = max(hi, wf.high(i))
                 }
-                x += step
+                val half = (pk / 255f * (h / 2f - 2f)).coerceAtLeast(0.5f)
+                drawLine(
+                    color = bandColor(lo, md, hi),
+                    start = Offset(x, mid - half),
+                    end = Offset(x, mid + half),
+                    strokeWidth = step,
+                )
             }
         }
 
@@ -210,6 +227,9 @@ fun OverviewWaveform(
     // onSeek is a fresh lambda on every poll; key the detector on whether it
     // exists, not on its identity, and call through the latest one.
     val seek by rememberUpdatedState(onSeek)
+    val waveformState = rememberUpdatedState(deck.waveform)
+    val deckState = rememberUpdatedState(deck)
+    val cacheBlock = remember { overviewCache(waveformState, deckState) }
     Box(
         modifier = modifier
             .background(Palette.PanelHigh)
@@ -244,13 +264,27 @@ fun OverviewWaveform(
                 }
             },
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            val mid = h / 2f
-            val wf = deck.waveform ?: return@Canvas
-            if (wf.bucketCount <= 0) return@Canvas
+        Spacer(modifier = Modifier.fillMaxSize().drawWithCache(cacheBlock))
+    }
+}
 
+/**
+ * Draws the static overview into an ImageBitmap once per waveform/size (the
+ * cache block only reads the waveform state, never the playhead), then each
+ * frame draws that bitmap plus the shade, playhead, halo and wedges.
+ */
+private fun overviewCache(
+    waveform: State<Waveform?>,
+    deckState: State<DeckUi>,
+): CacheDrawScope.() -> DrawResult = {
+    val w = size.width
+    val h = size.height
+    val mid = h / 2f
+    val wf = waveform.value
+    var bitmap: ImageBitmap? = null
+    if (wf != null && wf.bucketCount > 0 && w >= 1f && h >= 1f) {
+        val bmp = ImageBitmap(w.toInt(), h.toInt())
+        CanvasDrawScope().draw(this, layoutDirection, ComposeCanvas(bmp), size) {
             val step = 2f
             var x = 0f
             while (x < w) {
@@ -277,7 +311,14 @@ fun OverviewWaveform(
                 }
                 x += step
             }
-
+        }
+        bitmap = bmp
+    }
+    onDrawBehind {
+        val bmp = bitmap ?: return@onDrawBehind
+        drawImage(bmp)
+        run {
+            val deck = deckState.value
             if (deck.duration > 0) {
                 val px = (deck.position / deck.duration).coerceIn(0.0, 1.0).toFloat() * w
 
