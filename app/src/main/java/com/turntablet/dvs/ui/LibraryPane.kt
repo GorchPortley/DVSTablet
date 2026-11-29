@@ -119,6 +119,8 @@ fun LibraryPane(
     offlineKeys: Set<String>,
     offlineBusy: Boolean,
     onKeepOffline: (List<TrackEntry>) -> Unit,
+    trackListState: LazyListState,
+    groupListState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     val showingGroups = facet != "tracks" && drill == null
@@ -291,7 +293,7 @@ fun LibraryPane(
         }
 
         if (showingGroups) {
-            GroupList(facet, groups, onOpenGroup, Modifier.fillMaxSize())
+            GroupList(facet, groups, onOpenGroup, groupListState, Modifier.fillMaxSize())
             return@Column
         }
 
@@ -325,7 +327,6 @@ fun LibraryPane(
                 }
             }
         } else {
-            val trackListState = rememberLazyListState()
             val jumpOn = sortBy == "artist" || sortBy == "title"
             val trackLetters = remember(tracks, sortBy) {
                 if (!jumpOn) emptyMap()
@@ -442,6 +443,7 @@ private fun GroupList(
     facet: String,
     groups: List<Group>,
     onOpen: (Group) -> Unit,
+    listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
@@ -463,10 +465,9 @@ private fun GroupList(
             }
             return@Column
         }
-        val groupListState = rememberLazyListState()
         val groupLetters = remember(groups) { firstIndexByLetter(groups.size) { i -> groups[i].name } }
         Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), state = groupListState) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             // Names repeat across playlists and collections; the index keeps keys unique.
             items(groups.size, key = { i -> "$i/${groups[i].id}/${groups[i].name}" }) { i ->
                 val g = groups[i]
@@ -496,7 +497,7 @@ private fun GroupList(
                 }
             }
         }
-        AlphaJumpStrip(groupLetters, groupListState, Modifier.align(Alignment.CenterEnd))
+        AlphaJumpStrip(groupLetters, listState, Modifier.align(Alignment.CenterEnd))
         }
     }
 }
