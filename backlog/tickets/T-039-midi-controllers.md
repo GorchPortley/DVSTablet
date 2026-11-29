@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | L | sonnet | medium | yes (a DDJ controller) | T-016 |
+| NEEDS-HW-TEST | P2 | L | sonnet | medium | yes (a DDJ controller) | T-016 |
 
 **Files you may touch:** new `app/src/main/java/com/turntablet/dvs/control/` package
 (`MidiInput.kt`, `ControllerMap.kt`, `Mappings.kt`), new
@@ -57,12 +57,20 @@ interface needs a powered hub.
 - Try to use a controller's built-in audio interface.
 
 ## Acceptance
-- [ ] Parser and map tests pass.
-- [ ] With no MIDI device attached nothing changes and nothing logs per frame.
-- [ ] Standard build passes.
+- [x] Parser and map tests pass.
+- [x] With no MIDI device attached nothing changes and nothing logs per frame.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Powered hub: Audio 8 + DDJ attached. Setup -> Controller lists the DDJ and its map.
 2. Play/cue/hot cues/loop/load on both decks from the controller.
 3. Pitch fader moves deck pitch in INT mode; jog nudges while playing, moves the track when stopped and touched.
 4. MIDI learn: bind an unmapped button to "load deck 2", restart the app, it still works.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Files changed: new control/ package (MidiInput, ControllerMap, Mappings, ControllerHost, ControllerSection), assets/controllers/ddj-flx4.json + ddj-flx6.json, ControllerTest, AndroidManifest (midi feature), DjViewModel (controller property + start/stop), SetupSheet (optional controller param + section), MainActivity (one arg).
+- Maps: FLX6 from Pioneer official MIDI list (read via the pestrela/ddj mirror; pioneerdj.com redirects automated fetches). FLX4 from Mixxx (Pioneer PDF unreachable). FLX6 beat-jump pad sizes not stated in the PDF so unmapped; FLX6 master level (B6 08) read from a garbled table, verify.
+- Mixer actions (vol, trim, eq, pfl, crossfader, master) are bound and shown in the readout but inert: T-041 not in this tree (ViewModelControls.mixer).
+- Pitch fader direction (arg -8 = fader up is faster) is a guess; flip via the inverted learn chip or the JSON arg.
+- Build: BUILD SUCCESSFUL; testDebugUnitTest passes (48 tests).
+- Deviations from the ticket: none beyond the above.

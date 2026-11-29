@@ -118,6 +118,11 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     private val plexStore = PlexStore(app)
     private val settings = Settings(app)
 
+    /** USB MIDI controllers (T-039); actions arrive through [ViewModelControls]. */
+    val controller = com.turntablet.dvs.control.ControllerHost(
+        app, settings, com.turntablet.dvs.control.ViewModelControls(this),
+    )
+
     /** Where cached album art lives; the library rows read from here. */
     val artDir: java.io.File get() = cache.cacheDir
 
@@ -314,6 +319,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         refreshCrates()
         refreshSources()
         startPolling()
+        controller.start()
         debugHost = this
         plex = PlexUi(
             linked = plexPrefs.userToken.isNotEmpty(),
@@ -2174,6 +2180,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     override fun onCleared() {
         if (debugHost === this) debugHost = null
         pollJob?.cancel()
+        controller.stop()
         NativeEngine.nativeStopDevice()
         UsbAudio.closeConnection()
         super.onCleared()

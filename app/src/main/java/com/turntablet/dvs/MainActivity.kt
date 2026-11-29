@@ -421,6 +421,7 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             onPhonoChange = { vm.setTimecode(vm.timecodeFormat, it) },
             onInputPair = { d, p -> vm.setInputPair(d, p) },
             onOutputPair = { d, p -> vm.setOutputPair(d, p) },
+            controller = vm.controller,
             onInputSwap = { d, s -> vm.setInputSwap(d, s) },
             onTestTone = { vm.enableTestTone(it) },
             onRampTest = { vm.enableRampTest(it) },

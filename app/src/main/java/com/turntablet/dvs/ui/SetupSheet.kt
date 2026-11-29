@@ -125,6 +125,7 @@ fun SetupSheet(
     // T-041 output mode: false = separate outputs (DVS), true = internal mixer.
     internalMixer: Boolean = false,
     onOutputMode: (Boolean) -> Unit = {},
+    controller: com.turntablet.dvs.control.ControllerHost? = null,
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -312,6 +313,12 @@ fun SetupSheet(
                 color = Palette.TextDim,
                 fontSize = 11.sp,
             )
+
+            // ---- controller (T-039) ----
+            if (controller != null) {
+                SectionTitle("CONTROLLER")
+                com.turntablet.dvs.control.ControllerSection(controller)
+            }
 
             // ---- diagnostics ----
             SectionTitle("DIAGNOSTICS")
