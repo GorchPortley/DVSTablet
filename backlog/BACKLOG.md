@@ -87,7 +87,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 ## Wave 6 — features
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 44 | [T-036](tickets/T-036-rekordbox-usb-export.md) | Write a rekordbox-compatible USB stick from the tablet | P2 | L | opus | yes | — | TODO |
+| 44 | [T-036](tickets/T-036-rekordbox-usb-export.md) | Write a rekordbox-compatible USB stick from the tablet | P2 | L | opus | yes | — | IN PROGRESS |
 
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|

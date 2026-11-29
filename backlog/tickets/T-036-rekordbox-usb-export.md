@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | L | opus | high | yes (a CDJ/XDJ, or rekordbox desktop as a first check) | — |
+| IN PROGRESS | P2 | L | opus | high | yes (a CDJ/XDJ, or rekordbox desktop as a first check) | — |
 
 **Files you may touch:** new `app/src/main/java/com/turntablet/dvs/data/RekordboxExport.kt`,
 new `app/src/main/java/com/turntablet/dvs/data/RekordboxPdbWriter.kt`,
