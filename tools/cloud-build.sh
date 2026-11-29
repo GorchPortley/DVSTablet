@@ -139,7 +139,10 @@ list_zip() {
     elif command -v python3 >/dev/null; then python3 -m zipfile -l "$1"
     else "$JAVA_HOME/bin/jar" tf "$1"; fi
 }
-list_zip "$APK_IN" | grep -q "lib/armeabi-v7a/libturntable.so" \
+# Listed into a variable first: `grep -q` stops reading early, the lister then
+# dies of SIGPIPE, and pipefail turns that into a false failure.
+LISTING="$(list_zip "$APK_IN")"
+[[ "$LISTING" == *"lib/armeabi-v7a/libturntable.so"* ]] \
     || die "APK has no armeabi-v7a native library; the tablet cannot install it"
 
 # ---- signing ----------------------------------------------------------------------
