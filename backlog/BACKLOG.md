@@ -84,6 +84,11 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 42 | [W-07](tickets/W-07-debug-adb-command-channel.md) | Debug-only adb command channel | P3 | M | sonnet | no | W-04 | DONE |
 | 43 | [W-08](tickets/W-08-local-reference-sources.md) | Keep reference sources locally | P3 | S | haiku | no | W-01 | DONE |
 
+## Wave 6 — features
+| # | ID | Title | P | Size | Model | HW | Depends on | Status |
+|---|---|---|---|---|---|---|---|---|
+| 44 | [T-036](tickets/T-036-rekordbox-usb-export.md) | Write a rekordbox-compatible USB stick from the tablet | P2 | L | opus | yes | — | TODO |
+
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
 - Deliberately excluded (README "settled" list): ring size, engine period, queue depth, 96 kHz, ring-level servo, `start_frame` counters, input trim as an SNR fix.
