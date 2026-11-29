@@ -2187,6 +2187,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         pollJob?.cancel()
         controller.stop()
         NativeEngine.nativeStopDevice()
+        for (d in 0 until NUM_DECKS) NativeEngine.nativeUnloadTrack(d)
+        NativeEngine.nativeUnloadPreview()
         UsbAudio.closeConnection()
         super.onCleared()
     }
