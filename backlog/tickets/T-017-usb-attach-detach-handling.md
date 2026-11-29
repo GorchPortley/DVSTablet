@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | sonnet | medium | yes | T-016 |
+| NEEDS-HW-TEST | P1 | M | sonnet | medium | yes | T-016 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/MainActivity.kt`, `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/NativeEngine.kt`, `app/src/main/cpp/jni_bridge.cpp`.
 
@@ -37,8 +37,15 @@
 ## Acceptance
 - [ ] Unplug → status shows disconnected within ~1 s.
 - [ ] Replug → reconnects with saved settings without opening Setup.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Play a track, unplug the Audio 8 USB cable: the app shows "Audio interface disconnected" within a second, no crash.
 2. Plug it back in: it reconnects on its own (accept the system dialog if asked) and the deck tracks again.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Files changed: MainActivity.kt (detach receiver, onNewIntent + launch-intent attach), DjViewModel.kt (poll check ~1 s, onUsbDetached, activeUsbName), NativeEngine.kt, jni_bridge.cpp (nativeDeviceRunning).
+- Build: BUILD SUCCESSFUL
+- Pioneer: detach is covered (activeUsbName is set by connectPioneer too, same broadcast). Auto-reconnect on attach is NI-only per the ticket; Pioneer attach needs the support check, see INBOX.
+- Unplug/replug acceptance boxes left unticked: need hardware.
+- Deviations from the ticket: none

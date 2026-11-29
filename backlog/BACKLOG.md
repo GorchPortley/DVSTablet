@@ -40,7 +40,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 14 | [T-011](tickets/T-011-rekordbox-import-transactions.md) | Speed up rekordbox import (transactions, playlist order) | P1 | M | sonnet | no | T-005 | DONE |
 | 15 | [T-015](tickets/T-015-album-art-jank-and-memory.md) | Album art jank, full-size decodes, lost art | P1 | M | sonnet | no | W-01 | DONE |
 | 16 | [T-016](tickets/T-016-persist-settings.md) | Persist settings, library/page state; auto-connect | P1 | M | sonnet | tab | — | NEEDS-HW-TEST |
-| 17 | [T-017](tickets/T-017-usb-attach-detach-handling.md) | Unplug/replug handling for the Audio 8 | P1 | M | sonnet | yes | T-016 | TODO |
+| 17 | [T-017](tickets/T-017-usb-attach-detach-handling.md) | Unplug/replug handling for the Audio 8 | P1 | M | sonnet | yes | T-016 | NEEDS-HW-TEST |
 
 **Checkpoint B →** `/ship`, run the hardware tests, re-analyse a few known-BPM tracks (T-008), re-import the rekordbox stick (T-010/T-011).
 
@@ -78,7 +78,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 36 | [T-035](tickets/T-035-library-indices-and-delete-source.md) | DB indices; deleteSource deletes while iterating | P3 | S | sonnet | no | T-011 | DONE |
 | 37 | [T-032](tickets/T-032-no-signal-stuck-after-runout.md) | "Not locked" stuck after the run-out | P3 | XS | haiku | yes | W-01 | NEEDS-HW-TEST |
 | 38 | [T-028](tickets/T-028-capture-buffer-race.md) | Diagnostic capture can write into freed memory | P3 | S | sonnet | yes | T-001 | NEEDS-HW-TEST |
-| 39 | [T-029](tickets/T-029-aaudio-robustness.md) | Android-audio path: disconnect detection, callback allocation | P3 | S | sonnet | no | T-017 | TODO |
+| 39 | [T-029](tickets/T-029-aaudio-robustness.md) | Android-audio path: disconnect detection, callback allocation | P3 | S | sonnet | no | T-017 | DONE |
 | 40 | [T-030](tickets/T-030-request-record-audio-permission.md) | Request RECORD_AUDIO for Android-audio input | P3 | S | haiku | no | W-01 | DONE |
 | 41 | [T-034](tickets/T-034-native-release-optimisation-flags.md) | Release native code builds at -O2, not -O3 | P3 | S | sonnet | yes | W-02 | NEEDS-HW-TEST |
 | 42 | [W-07](tickets/W-07-debug-adb-command-channel.md) | Debug-only adb command channel | P3 | M | sonnet | no | W-04 | DONE |

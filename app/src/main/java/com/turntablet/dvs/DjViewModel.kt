@@ -397,6 +397,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- polling --------------------------------------------------------
 
+    private var deviceCheckTick = 0
+
     private fun startPolling() {
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
@@ -429,6 +431,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                     )
                 }
                 decks = updated
+                if (++deviceCheckTick >= 30) { // about once a second
+                    deviceCheckTick = 0
+                    if (audio.connected && !NativeEngine.nativeDeviceRunning()) {
+                        audio = audio.copy(connected = false,
+                            error = "Audio interface disconnected - reconnect it")
+                    }
+                }
                 delay(33) // ~30 Hz is plenty for a display
             }
         }
@@ -441,6 +450,22 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     fun inputEndpoints(context: Context): List<AudioEndpoint> = AudioDevices.inputs(context)
 
     private var lastNiDevice: UsbDevice? = null
+    /** deviceName of the USB interface (NI or Pioneer) that is currently connected. */
+    private var activeUsbName: String? = null
+
+    /** The system reported [device] unplugged: stop the stream if it was ours. */
+    fun onUsbDetached(device: UsbDevice) {
+        if (device.vendorId != UsbAudio.VID_NATIVE_INSTRUMENTS && device.deviceName != activeUsbName) return
+        activeUsbName = null
+        viewModelScope.launch(deviceDispatcher) {
+            NativeEngine.nativeStopDevice()
+            UsbAudio.closeConnection()
+            withContext(Dispatchers.Main) {
+                audio = audio.copy(connected = false,
+                    error = "Audio interface disconnected - reconnect it")
+            }
+        }
+    }
 
     /**
      * Forces a caiaq data alignment mode and re-opens the interface.
@@ -505,6 +530,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 return@requestPermission
             }
             settings.putInt(Settings.LAST_NI_PRODUCT_ID, device.productId)
+            activeUsbName = device.deviceName
             viewModelScope.launch(deviceDispatcher) {
                 // Stop the running stream *before* the old descriptor is
                 // closed. openFd() closes any previous connection, and the
@@ -552,6 +578,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 audio = audio.copy(connected = false, error = "USB permission denied")
                 return@requestPermission
             }
+            activeUsbName = device.deviceName
             viewModelScope.launch(deviceDispatcher) {
                 NativeEngine.nativeStopDevice()
                 val fd = UsbAudio.openFd(context, device)
