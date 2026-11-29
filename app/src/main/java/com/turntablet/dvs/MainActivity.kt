@@ -432,6 +432,7 @@ private fun DeckWaveforms(
             accent = Palette.deck(index),
             secondsVisible = zoomSeconds,
             modifier = Modifier.fillMaxWidth().weight(1f),
+            onSeek = { seconds -> NativeEngine.nativeCueTo(index, seconds) },
         )
         OverviewWaveform(
             deck = deck,
