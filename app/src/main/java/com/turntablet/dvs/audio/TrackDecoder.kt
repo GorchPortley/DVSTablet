@@ -51,7 +51,7 @@ object TrackDecoder {
         // make a load quicker, not break one.
         when (val native = decodeNative(context, uri, dest, onProgress, isCancelled)) {
             is NativeOutcome.Done -> return native.pcm
-            NativeOutcome.Cancelled -> return null
+            NativeOutcome.Cancelled, NativeOutcome.Rejected -> return null
             NativeOutcome.Fallback -> Unit
         }
 
@@ -92,6 +92,7 @@ object TrackDecoder {
         }
 
         var frames = 0L
+        var outRate = srcRate
         var cancelled = false
         val part = File(dest.parentFile, dest.name + ".part")
         try {
@@ -152,6 +153,9 @@ object TrackDecoder {
                         if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                             val of = codec.outputFormat
                             outChannels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+                            // HE-AAC/SBR doubles the rate the extractor reported.
+                            outRate = runCatching { of.getInteger(MediaFormat.KEY_SAMPLE_RATE) }
+                                .getOrDefault(outRate)
                             pcmEncoding = runCatching {
                                 of.getInteger(MediaFormat.KEY_PCM_ENCODING)
                             }.getOrDefault(AudioFormat.ENCODING_PCM_16BIT)
@@ -200,6 +204,12 @@ object TrackDecoder {
                 part.delete()
                 return null
             }
+            if (isTooShort(frames, outRate, durationUs)) {
+                Log.w(TAG, "decode of $uri came out short ($frames frames at $outRate Hz, " +
+                    "file says ${durationUs / 1000} ms); discarding")
+                part.delete()
+                return null
+            }
             // Same directory, so this is a plain rename(2) that atomically
             // replaces any stale dest.
             if (!part.renameTo(dest)) {
@@ -218,12 +228,38 @@ object TrackDecoder {
         }
 
         onProgress?.invoke(1f)
-        return DecodedPcm(dest, srcRate, frames)
+        return DecodedPcm(dest, outRate, frames)
+    }
+
+    /** True when the decode is under ~97% of the container's duration (when known). */
+    private fun isTooShort(frames: Long, rate: Int, durationUs: Long): Boolean {
+        if (durationUs <= 0 || rate <= 0) return false
+        return frames * 1_000_000L < durationUs * rate * 97L / 100L
+    }
+
+    /** The extractor's KEY_DURATION for the first audio track, or 0 when unknown. */
+    private fun probeDurationUs(context: Context, uri: Uri): Long {
+        val ex = MediaExtractor()
+        try {
+            ex.setDataSource(context, uri, null)
+            for (i in 0 until ex.trackCount) {
+                val f = ex.getTrackFormat(i)
+                if (f.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    return runCatching { f.getLong(MediaFormat.KEY_DURATION) }.getOrDefault(0L)
+                }
+            }
+        } catch (e: Exception) {
+            // Unknown duration just disables the check.
+        } finally {
+            ex.release()
+        }
+        return 0L
     }
 
     private sealed interface NativeOutcome {
         data class Done(val pcm: DecodedPcm) : NativeOutcome
         object Cancelled : NativeOutcome
+        object Rejected : NativeOutcome
         object Fallback : NativeOutcome
     }
 
@@ -259,6 +295,12 @@ object TrackDecoder {
             }
             when (code) {
                 NativeEngine.DECODE_OK -> {
+                    if (isTooShort(out[1], out[0].toInt(), probeDurationUs(context, uri))) {
+                        Log.w(TAG, "native decode of $uri came out short (${out[1]} frames " +
+                            "at ${out[0]} Hz); discarding")
+                        part.delete()
+                        return NativeOutcome.Rejected
+                    }
                     if (!part.renameTo(dest)) {
                         part.delete()
                         return NativeOutcome.Fallback
@@ -288,9 +330,19 @@ object TrackDecoder {
     }
 
     private fun estimateStereoBytes(srcBytes: Int, channels: Int, encoding: Int): Int {
-        val bytesPerSample = if (encoding == AudioFormat.ENCODING_PCM_FLOAT) 4 else 2
+        val bytesPerSample = bytesPerSample(encoding)
         val srcFrames = srcBytes / (bytesPerSample * channels.coerceAtLeast(1))
         return (srcFrames * 4).coerceAtLeast(1 shl 12)
+    }
+
+    // ENCODING_PCM_24BIT_PACKED / ENCODING_PCM_32BIT are API 31 constants; this runs on API 30.
+    private const val ENC_24_PACKED = 21
+    private const val ENC_32 = 22
+
+    private fun bytesPerSample(encoding: Int) = when (encoding) {
+        AudioFormat.ENCODING_PCM_FLOAT, ENC_32 -> 4
+        ENC_24_PACKED -> 3
+        else -> 2
     }
 
     /** Downmixes/expands to stereo and converts to 16-bit. Returns frames written. */
@@ -322,6 +374,18 @@ object TrackDecoder {
                 dst.putShort(clamp16(r * 32767f))
                 frames++
             }
+        } else if (encoding == ENC_24_PACKED || encoding == ENC_32) {
+            val bps = bytesPerSample(encoding)
+            val base = src.position()
+            val total = src.remaining() / (bps * ch)
+            for (i in 0 until total) {
+                val p = base + i * bps * ch
+                val l = int16At(src, p, encoding)
+                val r = if (ch == 1) l else int16At(src, p + bps, encoding)
+                dst.putShort(l)
+                dst.putShort(r)
+                frames++
+            }
         } else if (ch == 2) {
             // Already what we store - the usual case. One bulk copy instead
             // of four buffer calls per frame.
@@ -348,6 +412,15 @@ object TrackDecoder {
         }
         return frames
     }
+
+    /** Top 16 bits of the little-endian 24-bit packed or 32-bit sample at [p]. */
+    private fun int16At(src: ByteBuffer, p: Int, encoding: Int): Short =
+        if (encoding == ENC_32) {
+            (src.getInt(p) shr 16).toShort()
+        } else {
+            // Bytes p..p+2 are LSB..MSB; the top two are already the 16-bit value.
+            ((src.get(p + 1).toInt() and 0xFF) or (src.get(p + 2).toInt() shl 8)).toShort()
+        }
 
     private fun clamp16(v: Float): Short {
         val i = v.toInt()
@@ -393,10 +466,13 @@ class PcmCache(context: Context, private val maxBytes: Long = 8L * 1024 * 1024 *
     fun trim(keepKey: String? = null) {
         val files = dir.listFiles()?.filter { it.name.endsWith(".pcm") } ?: return
         var total = files.sumOf { it.length() }
-        if (total <= maxBytes) return
+        // A fixed 8 GB overshoots a small volume and decodes then die with
+        // ENOSPC: cap at half of what is free plus what the cache holds.
+        val budget = min(maxBytes, (dir.usableSpace + total) / 2)
+        if (total <= budget) return
 
         for (f in files.sortedBy { it.lastModified() }) {
-            if (total <= maxBytes) break
+            if (total <= budget) break
             val key = f.nameWithoutExtension
             if (key == keepKey) continue
             total -= f.length()
