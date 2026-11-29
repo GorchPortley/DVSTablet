@@ -100,7 +100,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
 | 47 | [T-039](tickets/T-039-midi-controllers.md) | Pioneer DDJ / USB MIDI controllers drive the decks | P2 | L | sonnet | yes | T-016 | TODO |
-| 48 | [T-040](tickets/T-040-pioneer-djm-driver.md) | Pioneer DJM mixers as the audio interface (750MK2 first) | P2 | XL | opus | yes | — | TODO |
+| 48 | [T-040](tickets/T-040-pioneer-djm-driver.md) | Pioneer DJM mixers as the audio interface (750MK2 first) | P2 | XL | opus | yes | — | NEEDS-HW-TEST |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.

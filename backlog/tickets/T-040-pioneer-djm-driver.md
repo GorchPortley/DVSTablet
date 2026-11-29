@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | XL | opus | high | yes (a DJM, borrowed - see below) | — |
+| NEEDS-HW-TEST | P2 | XL | opus | high | yes (a DJM, borrowed - see below) | — |
 
 **Target (Adrian, 2026-11-29):** friends bring their own setups, so the
 hardware varies and is only on hand now and then. **DJM-750MK2 first** (and the
@@ -78,7 +78,7 @@ Audio 8.
 - Allocate, lock, log or do file I/O on the streaming thread (rule 1).
 
 ## Acceptance
-- [ ] Builds; packing tests pass; with no Pioneer device attached nothing changes.
+- [x] Builds; packing tests pass; with no Pioneer device attached nothing changes.
 - [ ] Probe report works on the Audio 8 (proves the descriptor dump path on real hardware).
 
 ## Hardware test (Adrian, with a borrowed DJM-750MK2)
@@ -95,3 +95,25 @@ Audio 8.
 - https://www.lkml.org/lkml/2020/4/18/283
 - https://source.android.com/docs/core/audio/usb
 - https://raw.githubusercontent.com/xwax/xwax/master/timecoder.c
+
+## Implementation notes (2026-11-29, Opus 5.5)
+- Files changed: new `app/src/main/cpp/pioneer_djm.{h,cpp}`, new `app/src/test/cpp/pioneer_djm_test.cpp`,
+  `CMakeLists.txt`, `jni_bridge.cpp` (nativeStartPioneer, nativePioneerModelName, nativeUsbProbe,
+  DJM diagnostics), `NativeEngine.kt`, `audio/Devices.kt` (findPioneerDevices, allDevices, probe),
+  `usb_device_filter.xml` (0x2b73 x6, 0x08e4:017f), `DjViewModel.kt` (one block: connectPioneer,
+  runUsbProbe, two state vars), `ui/SetupSheet.kt` (one self-contained PioneerAndProbeSection).
+- Build: BUILD SUCCESSFUL. `:app:testDebugUnitTest` passes. Native test (host g++, command in the
+  file header): "pioneer_djm: all checks passed".
+- Table (from quirks-table.h / quirks.c / mixer_quirks.c): DJM-750MK2, DJM-750 (08e4:017f),
+  DJM-250MK2, DJM-450, DJM-900NXS2, DJM-A9, DJM-V10. DJM-S11 left out (split interfaces 1/2 plus
+  a UAC2 clock and standard mixer on iface 0 - not this driver's shape).
+- Not in the kernel, so read at runtime and written to the probe report instead of guessed:
+  wMaxPacketSize/bInterval (packet geometry), bus speed. Still TODO on hardware: what USB
+  outputs beyond the playback switches (750MK2 pairs 4-5) feed; the A9's rate (no kernel rate
+  request; driver uses 48 kHz); whether the 250MK2's control tone needs the undocumented
+  handshake the kernel comment describes.
+- Deviations from the ticket: the Setup section reads the DjViewModel itself (`viewModel()`)
+  instead of new SetupSheet parameters, so MainActivity.kt (outside this ticket, being edited by
+  T-016/T-037/T-038) is untouched. The stream thread never logs (the caiaq thread logs every
+  5 s; rule 1 and this ticket's Do NOT forbid it) - counters go to diagnostics/the probe instead.
+  Mixer routing is applied at connect only (INBOX note for live re-send).

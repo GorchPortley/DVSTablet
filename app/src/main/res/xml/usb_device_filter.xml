@@ -9,4 +9,14 @@
     <usb-device vendor-id="6092" product-id="6421" />  <!-- 0x1915 Session I/O -->
     <usb-device vendor-id="6092" product-id="3469" />  <!-- 0x0d8d Guitar Rig Mobile -->
     <usb-device vendor-id="6092" product-id="2069" />  <!-- 0x0815 Audio Kontrol 1 -->
+
+    <!-- Pioneer DJ, vendor 0x2b73 (11123): DJM mixers in pioneer_djm.cpp's table. -->
+    <usb-device vendor-id="11123" product-id="27" />   <!-- 0x001b DJM-750MK2 -->
+    <usb-device vendor-id="11123" product-id="23" />   <!-- 0x0017 DJM-250MK2 -->
+    <usb-device vendor-id="11123" product-id="19" />   <!-- 0x0013 DJM-450 -->
+    <usb-device vendor-id="11123" product-id="10" />   <!-- 0x000a DJM-900NXS2 -->
+    <usb-device vendor-id="11123" product-id="60" />   <!-- 0x003c DJM-A9 -->
+    <usb-device vendor-id="11123" product-id="52" />   <!-- 0x0034 DJM-V10 -->
+    <!-- Pioneer Corp., vendor 0x08e4 (2276): the original DJM-750. -->
+    <usb-device vendor-id="2276" product-id="383" />   <!-- 0x017f DJM-750 -->
 </resources>

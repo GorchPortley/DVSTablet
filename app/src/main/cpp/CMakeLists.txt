@@ -14,6 +14,7 @@ add_library(turntable SHARED
         decoder.cpp
         aaudio_device.cpp
         caiaq.cpp
+        pioneer_djm.cpp
 )
 
 target_include_directories(turntable PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
