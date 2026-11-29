@@ -120,6 +120,28 @@ object NativeEngine {
 
     external fun nativeSetInputGain(deck: Int, gain: Float)
 
+    /** Progress from [nativeDecodeFile]; return true to cancel. Called on the decoding thread. */
+    interface DecodeListener {
+        fun onProgress(percent: Int): Boolean
+    }
+
+    const val DECODE_OK = 0
+    const val DECODE_UNSUPPORTED = 1
+    const val DECODE_FAILED = 2
+    const val DECODE_CANCELLED = 3
+
+    /**
+     * Decodes an MP3 or FLAC in-process, far faster than MediaCodec. Blocks.
+     * Returns one of the DECODE_ codes; [out] gets sample rate and frames.
+     * DECODE_UNSUPPORTED means "not for me" and the caller should fall back.
+     */
+    external fun nativeDecodeFile(
+        fd: Int,
+        destPath: String,
+        out: LongArray,
+        listener: DecodeListener?,
+    ): Int
+
     external fun nativeAnalyze(
         pcmPath: String,
         rate: Int,

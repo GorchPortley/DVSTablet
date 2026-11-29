@@ -12,6 +12,7 @@
 #include "aaudio_device.h"
 #include "analysis.h"
 #include "caiaq.h"
+#include "decoder.h"
 #include "engine.h"
 
 namespace {
@@ -399,6 +400,36 @@ JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeWriteCaptu
                                                                                    jobject,
                                                                                    jstring path) {
     return g_engine.writeCapture(toStd(env, path)) ? JNI_TRUE : JNI_FALSE;
+}
+
+// Decodes the MP3 or FLAC behind `fd` to stereo 16-bit PCM at `destPath`.
+// Blocking; call from a background thread. Returns a tt::DecodeResult as an
+// int and, on success, fills long[2] with sample rate and frame count.
+// `listener` may be null; its onProgress(int) returning true cancels.
+JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeDecodeFile(
+    JNIEnv* env, jobject, jint fd, jstring destPath, jlongArray outArr, jobject listener) {
+    jmethodID onProgress = nullptr;
+    if (listener) {
+        jclass cls = env->GetObjectClass(listener);
+        onProgress = env->GetMethodID(cls, "onProgress", "(I)Z");
+        if (!onProgress) env->ExceptionClear();
+    }
+    tt::DecodeInfo info;
+    const tt::DecodeResult r = tt::decodeFdToPcm(
+        fd, toStd(env, destPath).c_str(), &info, [&](int pct) {
+            if (!onProgress) return false;
+            const bool stop = env->CallBooleanMethod(listener, onProgress, pct) == JNI_TRUE;
+            if (env->ExceptionCheck()) {
+                env->ExceptionClear();
+                return true;
+            }
+            return stop;
+        });
+    if (r == tt::DecodeResult::Ok && outArr && env->GetArrayLength(outArr) >= 2) {
+        jlong v[2] = {static_cast<jlong>(info.rate), static_cast<jlong>(info.frames)};
+        env->SetLongArrayRegion(outArr, 0, 2, v);
+    }
+    return static_cast<jint>(r);
 }
 
 }  // extern "C"

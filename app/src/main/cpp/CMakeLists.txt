@@ -11,6 +11,7 @@ add_library(turntable SHARED
         timecode.cpp
         track.cpp
         analysis.cpp
+        decoder.cpp
         aaudio_device.cpp
         caiaq.cpp
 )

@@ -6,7 +6,9 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import android.os.ParcelFileDescriptor
 import android.util.Log
+import com.turntablet.dvs.NativeEngine
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
@@ -43,6 +45,16 @@ object TrackDecoder {
         onProgress: ((Float) -> Unit)? = null,
         isCancelled: () -> Boolean = { false },
     ): DecodedPcm? {
+        // MP3 and FLAC go through the in-process decoder, which is an order
+        // of magnitude faster. Anything it does not recognise, cannot map or
+        // fails on falls through to MediaCodec below, so this can only ever
+        // make a load quicker, not break one.
+        when (val native = decodeNative(context, uri, dest, onProgress, isCancelled)) {
+            is NativeOutcome.Done -> return native.pcm
+            NativeOutcome.Cancelled -> return null
+            NativeOutcome.Fallback -> Unit
+        }
+
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(context, uri, null)
@@ -96,41 +108,57 @@ object TrackDecoder {
                 var stage = ByteBuffer.allocateDirect(1 shl 16).order(ByteOrder.LITTLE_ENDIAN)
                 var pcmEncoding = AudioFormat.ENCODING_PCM_16BIT
                 var outChannels = srcChannels
+                var lastPct = -1
 
                 while (!sawOutputEnd) {
                     if (isCancelled()) {
                         cancelled = true
                         break
                     }
-                    if (!sawInputEnd) {
-                        val inIndex = codec.dequeueInputBuffer(10_000)
-                        if (inIndex >= 0) {
-                            val buf = codec.getInputBuffer(inIndex)!!
-                            val size = extractor.readSampleData(buf, 0)
-                            if (size < 0) {
-                                codec.queueInputBuffer(
-                                    inIndex, 0, 0, 0,
-                                    MediaCodec.BUFFER_FLAG_END_OF_STREAM,
-                                )
-                                sawInputEnd = true
-                            } else {
-                                codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
-                                extractor.advance()
-                            }
+                    // Fill every free input slot before looking for output.
+                    // Feeding one frame and then waiting for that same frame
+                    // to come back made the codec and this thread take
+                    // turns: an MP3 is ~38 frames a second of audio, and the
+                    // hand-off per frame held decoding to about 12x real
+                    // time - over a minute for a long track. Kept topped
+                    // up, the codec decodes while this thread reads ahead.
+                    var fed = false
+                    while (!sawInputEnd) {
+                        val inIndex = codec.dequeueInputBuffer(0)
+                        if (inIndex < 0) break
+                        fed = true
+                        val buf = codec.getInputBuffer(inIndex)!!
+                        val size = extractor.readSampleData(buf, 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(
+                                inIndex, 0, 0, 0,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                            )
+                            sawInputEnd = true
+                        } else {
+                            codec.queueInputBuffer(inIndex, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
                         }
                     }
 
-                    val outIndex = codec.dequeueOutputBuffer(info, 10_000)
-                    when {
-                        outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                    // Then take everything that is ready. Only block when
+                    // nothing moved on either side, so the loop cannot spin.
+                    var firstTry = true
+                    while (!sawOutputEnd) {
+                        val outIndex = codec.dequeueOutputBuffer(
+                            info, if (firstTry && !fed) 10_000 else 0,
+                        )
+                        firstTry = false
+                        if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                             val of = codec.outputFormat
                             outChannels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                             pcmEncoding = runCatching {
                                 of.getInteger(MediaFormat.KEY_PCM_ENCODING)
                             }.getOrDefault(AudioFormat.ENCODING_PCM_16BIT)
+                            continue
                         }
-
-                        outIndex >= 0 -> {
+                        if (outIndex < 0) break
+                        run {
                             val buf = codec.getOutputBuffer(outIndex)
                             if (buf != null && info.size > 0) {
                                 buf.position(info.offset)
@@ -153,10 +181,15 @@ object TrackDecoder {
                                 sawOutputEnd = true
                             }
 
+                            // Whole percents only: a callback per buffer is
+                            // tens of thousands of UI updates per track,
+                            // fighting the decode for a slow tablet's CPU.
                             if (durationUs > 0 && onProgress != null) {
-                                onProgress(
-                                    min(1f, (info.presentationTimeUs.toFloat() / durationUs)),
-                                )
+                                val pct = min(100L, info.presentationTimeUs * 100 / durationUs).toInt()
+                                if (pct != lastPct) {
+                                    lastPct = pct
+                                    onProgress(pct / 100f)
+                                }
                             }
                         }
                     }
@@ -186,6 +219,72 @@ object TrackDecoder {
 
         onProgress?.invoke(1f)
         return DecodedPcm(dest, srcRate, frames)
+    }
+
+    private sealed interface NativeOutcome {
+        data class Done(val pcm: DecodedPcm) : NativeOutcome
+        object Cancelled : NativeOutcome
+        object Fallback : NativeOutcome
+    }
+
+    private fun decodeNative(
+        context: Context,
+        uri: Uri,
+        dest: File,
+        onProgress: ((Float) -> Unit)?,
+        isCancelled: () -> Boolean,
+    ): NativeOutcome {
+        val part = File(dest.parentFile, dest.name + ".part")
+        try {
+            val pfd = if (uri.scheme == "file") {
+                ParcelFileDescriptor.open(File(uri.path ?: return NativeOutcome.Fallback),
+                    ParcelFileDescriptor.MODE_READ_ONLY)
+            } else {
+                context.contentResolver.openFileDescriptor(uri, "r")
+            } ?: return NativeOutcome.Fallback
+
+            dest.parentFile?.mkdirs()
+            val out = LongArray(2)
+            val started = System.currentTimeMillis()
+            val code = pfd.use {
+                NativeEngine.nativeDecodeFile(
+                    it.fd, part.absolutePath, out,
+                    object : NativeEngine.DecodeListener {
+                        override fun onProgress(percent: Int): Boolean {
+                            onProgress?.invoke(percent / 100f)
+                            return isCancelled()
+                        }
+                    },
+                )
+            }
+            when (code) {
+                NativeEngine.DECODE_OK -> {
+                    if (!part.renameTo(dest)) {
+                        part.delete()
+                        return NativeOutcome.Fallback
+                    }
+                    Log.i(TAG, "native decode: ${out[1]} frames at ${out[0]} Hz in " +
+                        "${System.currentTimeMillis() - started} ms")
+                    onProgress?.invoke(1f)
+                    return NativeOutcome.Done(DecodedPcm(dest, out[0].toInt(), out[1]))
+                }
+                NativeEngine.DECODE_CANCELLED -> {
+                    part.delete()
+                    return NativeOutcome.Cancelled
+                }
+                else -> {
+                    part.delete()
+                    if (code == NativeEngine.DECODE_FAILED) {
+                        Log.w(TAG, "native decode failed for $uri, trying MediaCodec")
+                    }
+                    return NativeOutcome.Fallback
+                }
+            }
+        } catch (e: Exception) {
+            // Any trouble opening the file here is MediaCodec's to report.
+            runCatching { part.delete() }
+            return NativeOutcome.Fallback
+        }
     }
 
     private fun estimateStereoBytes(srcBytes: Int, channels: Int, encoding: Int): Int {
@@ -223,6 +322,13 @@ object TrackDecoder {
                 dst.putShort(clamp16(r * 32767f))
                 frames++
             }
+        } else if (ch == 2) {
+            // Already what we store - the usual case. One bulk copy instead
+            // of four buffer calls per frame.
+            val bytes = src.remaining() and 3.inv()
+            src.limit(src.position() + bytes)
+            dst.put(src)
+            frames = (bytes / 4).toLong()
         } else {
             val sb = src.asShortBuffer()
             val total = sb.remaining() / ch
