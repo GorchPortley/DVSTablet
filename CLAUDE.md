@@ -45,6 +45,12 @@ Output: `app/build/outputs/apk/release/app-release.apk` (debug-signed, minified)
 "The standard build" in a ticket means this. `BUILD SUCCESSFUL` is required
 before reporting a ticket done.
 
+**In a cloud session (Linux, no Android Studio):** `bash tools/cloud-build.sh`
+installs the JDK/SDK/NDK it needs, builds, signs and writes `dist/TurnTablet.apk`
++ `dist/BUILD_INFO.txt`; `--commit` commits them so the APK downloads from GitHub.
+It needs `TURNTABLET_KEYSTORE_B64` set to install over the tablet's app — check
+the "Tablet key" line in `BUILD_INFO.txt` before telling Adrian it is ready.
+
 Delivery is Adrian's call — use `/ship`, never bump the version inside a ticket.
 Builds go to the Dropbox root as `TurnTablet-<major.minor>.apk` (old ones kept).
 

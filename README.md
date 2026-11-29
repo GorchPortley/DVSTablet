@@ -275,6 +275,44 @@ that; purge is for files that have genuinely gone.
 Sources imported before this existed have no stored name, so one is derived
 from the tree URI the first time they are listed, and written back.
 
+### Plex
+
+`PLEX` in the library toolbar links the tablet to a Plex account and mirrors
+the server's music library: every track becomes a row under a Plex source,
+and playlists and collections become crates. Sync moves text only. Audio is
+fetched when a track is selected or loaded - the original file, no transcode
+- and then decoded into the PCM cache like any local file, so nothing
+streams while a deck is playing.
+
+* **Sign-in** is Plex's code flow: the tablet shows four characters, you
+  enter them at plex.tv/link on any device. The token lives in the app's
+  private preferences.
+* **Tailscale.** plex.tv only advertises a server's LAN and public
+  addresses, never its tailnet one, so the sheet has an optional server
+  address that is tried first. Enter the Tailscale IP or MagicDNS name;
+  port 32400 is assumed. That address is plain HTTP, which is why the
+  manifest allows cleartext - the tailnet is already encrypted.
+* **Browse** switches the list between tracks, artists, albums, labels,
+  genres, playlists and collections. The label is the album's `studio`
+  field in Plex. A collection of artists or albums is opened out into the
+  tracks it contains. Inside a synced playlist the default sort is the
+  playlist's own order.
+* **Keep offline** downloads the original files of every Plex track in
+  view and analyses them, for playing where the server cannot be reached.
+  These are the compressed originals, held until removed, separate from
+  the PCM cache and never evicted by it. A filled dot marks a track that
+  is on the tablet, a hollow one a track that will be fetched on load.
+* `ANALYSE` and the automatic analysis pass skip Plex tracks that are not
+  offline: analysing needs the audio, and that would download the server.
+* `PURGE MISSING` and the folder rescan never touch Plex tracks. A server
+  being out of reach is not evidence its tracks are gone; only a sync that
+  listed the whole library prunes them.
+* Plex tracks have no album art yet: art is read from a file's own tags,
+  and the file is not on the tablet.
+
+The library database moved to version 4 for this (a label and a server path
+on tracks; a kind, owner and display title on crates).
+
 ### Crates
 
 A track is filed into a crate with the `+` on that crate's chip, which
@@ -510,6 +548,22 @@ Builds are signed with `%USERPROFILE%\.android\debug.keystore`; a backup is in
 `Dropbox\TurnTablet-signing\`. On a new PC, restore it before building or the
 tablet will refuse the update.
 
+### Building in the cloud (or anywhere without Android Studio)
+
+```bash
+bash tools/cloud-build.sh --commit
+```
+
+installs a JDK and exactly the SDK packages the build needs if they are
+missing, builds the release APK, checks it has the 32-bit library, signs it
+and commits `dist/TurnTablet.apk` plus `dist/BUILD_INFO.txt`; push, and the
+APK downloads from GitHub. For it to install over the app already on the
+tablet it must be signed with the same key: give the environment the
+keystore as `TURNTABLET_KEYSTORE_B64` (one line of base64), and
+`BUILD_INFO.txt` says whether the signature matches. The cloud environment
+needs network access to `dl.google.com`, `maven.google.com`,
+`services.gradle.org` and Maven Central.
+
 ## Layout
 
 ```
@@ -534,4 +588,7 @@ starts decoding it so loading is instant.
 
 GPL-3. The timecode decoder is derived from [xwax](https://xwax.org/) by
 Mark Hills (GPL-3); the caiaq USB protocol is from the Linux kernel's
-`snd-usb-caiaq` by Daniel Mack and Karsten Wiese (GPL-2).
+`snd-usb-caiaq` by Daniel Mack and Karsten Wiese (GPL-2). MP3 and FLAC
+decoding uses David Reid's [dr_libs](https://github.com/mackron/dr_libs)
+(`dr_mp3`, `dr_flac`; public domain / MIT-0), vendored in
+`app/src/main/cpp/third_party/`.

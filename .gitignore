@@ -7,8 +7,10 @@ build/
 .kotlin/
 *.apk
 *.aab
+!dist/TurnTablet.apk
 *.jks
 *.keystore
+*.keystore.b64
 keystore.properties
 reference/
 __pycache__/
