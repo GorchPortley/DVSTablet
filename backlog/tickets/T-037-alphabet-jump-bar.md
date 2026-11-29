@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P2 | S | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt`.
 
@@ -35,10 +35,15 @@ list or typing a search.
   and leave ordering alone.
 
 ## Acceptance
-- [ ] Strip appears for artist/title sort and grouped lists, hidden otherwise.
+- [x] Strip appears for artist/title sort and grouped lists, hidden otherwise.
 - [ ] Tap and drag both jump; the bubble shows the letter.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. LIBRARY, sort ARTIST, a big source: tap M - list jumps to the first M artist. Drag down the strip: list follows, bubble shows the letter.
 2. BROWSE -> ARTISTS: same on the artist list. Sort BPM: strip gone.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Files changed: app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt (private AlphaJumpStrip + helpers; each list got its own rememberLazyListState passed to the strip)
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none. Tap/drag and bubble not yet verified on device (box left unticked).
