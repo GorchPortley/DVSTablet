@@ -23,13 +23,37 @@ data class TrackEntry(
     val addedAt: Long = 0,
     /** Which imported folder or stick this came from; 0 if unknown. */
     val sourceId: Long = 0,
+    /** Record label. Plex supplies it from the album; local files leave it blank. */
+    val label: String = "",
+    /** For a track that lives on a server: the path to fetch the file from. */
+    val remote: String = "",
 ) {
     val display: String get() = if (artist.isBlank()) title else "$artist - $title"
+
+    /** True when the audio has to be fetched from a Plex server before it can be decoded. */
+    val isPlex: Boolean get() = uri.startsWith("plex://")
 }
 
 data class CuePoint(val index: Int, val position: Double, val label: String = "")
 
-data class Crate(val id: Long, val name: String, val count: Int = 0)
+data class Crate(
+    val id: Long,
+    val name: String,
+    val count: Int = 0,
+    /** [KIND_USER], or one of the Plex kinds for crates a sync owns. */
+    val kind: Int = KIND_USER,
+    /** The source a synced crate belongs to; 0 for the user's own. */
+    val sourceId: Long = 0,
+) {
+    companion object {
+        const val KIND_USER = 0
+        const val KIND_PLEX_PLAYLIST = 1
+        const val KIND_PLEX_COLLECTION = 2
+    }
+}
+
+/** One row of a grouped view: an artist, a label, a playlist and so on. */
+data class Group(val name: String, val count: Int, val id: Long = 0)
 
 /**
  * One imported location - a folder on the tablet, or a rekordbox stick.
@@ -47,6 +71,7 @@ data class Source(
     companion object {
         const val KIND_FOLDER = 0
         const val KIND_REKORDBOX = 1
+        const val KIND_PLEX = 2
     }
 }
 
@@ -56,7 +81,7 @@ data class Source(
  */
 class Library(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 3) {
+    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 4) {
         init {
             // WAL so the UI and analysis keep reading while an import batch commits.
             setWriteAheadLoggingEnabled(true)
@@ -81,7 +106,9 @@ class Library(context: Context) {
                   peak REAL NOT NULL DEFAULT 0,
                   analyzed INTEGER NOT NULL DEFAULT 0,
                   added_at INTEGER NOT NULL DEFAULT 0,
-                  source_id INTEGER NOT NULL DEFAULT 0
+                  source_id INTEGER NOT NULL DEFAULT 0,
+                  label TEXT NOT NULL DEFAULT '',
+                  remote TEXT NOT NULL DEFAULT ''
                 )
                 """.trimIndent(),
             )
@@ -99,7 +126,15 @@ class Library(context: Context) {
                 """.trimIndent(),
             )
             db.execSQL(
-                "CREATE TABLE crates (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE NOT NULL)",
+                """
+                CREATE TABLE crates (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT,
+                  name TEXT UNIQUE NOT NULL,
+                  kind INTEGER NOT NULL DEFAULT 0,
+                  source_id INTEGER NOT NULL DEFAULT 0,
+                  title TEXT NOT NULL DEFAULT ''
+                )
+                """.trimIndent(),
             )
             db.execSQL(
                 """
@@ -150,6 +185,17 @@ class Library(context: Context) {
                 }
             }
             if (oldVersion < 3) createLookupIndices(db)
+            if (oldVersion < 4) {
+                // Plex: tracks gain a record label and the server path to
+                // fetch them from. Synced crates are keyed by a server id in
+                // `name` (which must stay unique) and shown by `title`, so a
+                // Plex playlist can share a name with one of the user's own.
+                db.execSQL("ALTER TABLE tracks ADD COLUMN label TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN remote TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE crates ADD COLUMN kind INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE crates ADD COLUMN source_id INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE crates ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+            }
         }
     }
 
@@ -172,6 +218,14 @@ class Library(context: Context) {
     }
 
     companion object {
+        /** Browsable facets, mapped to their column. Doubles as the whitelist. */
+        val groupColumns = mapOf(
+            "artist" to "artist",
+            "album" to "album",
+            "label" to "label",
+            "genre" to "genre",
+        )
+
         /**
          * The URI prefix shared by every document inside one picked tree.
          * Used to attribute pre-existing tracks to a source on upgrade, and
@@ -211,6 +265,8 @@ class Library(context: Context) {
             put("duration", t.duration)
             put("rate", t.rate)
             put("source_id", t.sourceId)
+            put("label", t.label)
+            put("remote", t.remote)
             put("bpm", t.bpm)
             put("first_beat", t.firstBeat)
             put("musical_key", t.musicalKey)
@@ -257,8 +313,13 @@ class Library(context: Context) {
         sort: String = "artist",
         sourceId: Long? = null,
         crateId: Long? = null,
+        /** One of [groupColumns]' keys, with [value], to show a single artist, label... */
+        field: String? = null,
+        value: String? = null,
     ): List<TrackEntry> {
         val order = when (sort) {
+            // A synced playlist was put in an order on purpose; keep it.
+            "order" -> if (crateId != null) "ct.sort" else "t.artist COLLATE NOCASE, t.title COLLATE NOCASE"
             "title" -> "t.title COLLATE NOCASE"
             // Blank keys last, so the sort is useful in a mixed library.
             "key" -> "CASE WHEN t.musical_key = '' THEN 1 ELSE 0 END, t.musical_key, t.bpm"
@@ -270,9 +331,16 @@ class Library(context: Context) {
         val where = StringBuilder()
         val args = mutableListOf<String>()
         if (term.isNotBlank()) {
-            where.append(" AND (t.title LIKE ? OR t.artist LIKE ? OR t.album LIKE ?)")
+            where.append(
+                " AND (t.title LIKE ? OR t.artist LIKE ? OR t.album LIKE ? OR t.label LIKE ?)",
+            )
             val like = "%${term.trim()}%"
-            repeat(3) { args.add(like) }
+            repeat(4) { args.add(like) }
+        }
+        val col = groupColumns[field]
+        if (col != null && value != null) {
+            where.append(" AND t.$col = ? COLLATE NOCASE")
+            args.add(value)
         }
         if (sourceId != null) {
             where.append(" AND t.source_id = ?")
@@ -290,6 +358,34 @@ class Library(context: Context) {
             "SELECT t.* FROM tracks t $join WHERE 1=1$where ORDER BY $order",
             ordered.toTypedArray(),
         )
+    }
+
+    /**
+     * The distinct values of one column with how many tracks carry each, for
+     * browsing by artist, album, label or genre. Tracks with nothing in that
+     * column are left out rather than gathered under an empty name.
+     */
+    fun groups(field: String, term: String = "", sourceId: Long? = null): List<Group> {
+        val col = groupColumns[field] ?: return emptyList()
+        val where = StringBuilder("$col != ''")
+        val args = mutableListOf<String>()
+        if (term.isNotBlank()) {
+            where.append(" AND $col LIKE ?")
+            args.add("%${term.trim()}%")
+        }
+        if (sourceId != null) {
+            where.append(" AND source_id = ?")
+            args.add(sourceId.toString())
+        }
+        val out = mutableListOf<Group>()
+        db.rawQuery(
+            "SELECT $col, COUNT(*) FROM tracks WHERE $where " +
+                "GROUP BY $col COLLATE NOCASE ORDER BY $col COLLATE NOCASE",
+            args.toTypedArray(),
+        ).use { c ->
+            while (c.moveToNext()) out.add(Group(c.getString(0), c.getInt(1)))
+        }
+        return out
     }
 
     fun allTracks(sort: String = "artist"): List<TrackEntry> {
@@ -336,6 +432,8 @@ class Library(context: Context) {
             val analyzed = c.getColumnIndexOrThrow("analyzed")
             val addedAt = c.getColumnIndexOrThrow("added_at")
             val sourceId = c.getColumnIndexOrThrow("source_id")
+            val label = c.getColumnIndexOrThrow("label")
+            val remote = c.getColumnIndexOrThrow("remote")
             while (c.moveToNext()) {
                 out.add(
                     TrackEntry(
@@ -355,6 +453,8 @@ class Library(context: Context) {
                         analyzed = c.getInt(analyzed) != 0,
                         addedAt = c.getLong(addedAt),
                         sourceId = c.getLong(sourceId),
+                        label = c.getString(label),
+                        remote = c.getString(remote),
                     ),
                 )
             }
@@ -410,11 +510,15 @@ class Library(context: Context) {
     fun crates(): List<Crate> {
         val out = mutableListOf<Crate>()
         db.rawQuery(
-            "SELECT c.id, c.name, COUNT(ct.track_id) FROM crates c " +
-                "LEFT JOIN crate_tracks ct ON ct.crate_id = c.id GROUP BY c.id ORDER BY c.name",
+            "SELECT c.id, CASE WHEN c.title != '' THEN c.title ELSE c.name END AS shown, " +
+                "COUNT(ct.track_id), c.kind, c.source_id FROM crates c " +
+                "LEFT JOIN crate_tracks ct ON ct.crate_id = c.id " +
+                "GROUP BY c.id ORDER BY shown COLLATE NOCASE",
             emptyArray(),
         ).use { c ->
-            while (c.moveToNext()) out.add(Crate(c.getLong(0), c.getString(1), c.getInt(2)))
+            while (c.moveToNext()) {
+                out.add(Crate(c.getLong(0), c.getString(1), c.getInt(2), c.getInt(3), c.getLong(4)))
+            }
         }
         return out
     }
@@ -534,9 +638,151 @@ class Library(context: Context) {
         }
         inTransaction {
             for (tid in ids) deleteTrack(tid)
+            // Crates a sync created for this source go with it; the user's own stay.
+            db.execSQL(
+                "DELETE FROM crate_tracks WHERE crate_id IN (SELECT id FROM crates WHERE source_id = ?)",
+                arrayOf<Any>(id),
+            )
+            db.delete("crates", "source_id = ?", a)
             db.delete("folders", "id = ?", a)
         }
         return ids.size
+    }
+
+    // ---- synced (Plex) content -------------------------------------------
+
+    data class SyncCounts(val ids: Map<String, Long>, val added: Int, val removed: Int)
+
+    /**
+     * Brings one source's tracks in line with what its server lists.
+     *
+     * Metadata is overwritten but tempo, grid, sample rate and the row id are
+     * left alone, so analysis, cues and crate membership survive a re-sync.
+     * One transaction with compiled statements: a server library is tens of
+     * thousands of rows, and a statement apiece takes minutes.
+     *
+     * @param prune drop rows the server no longer lists. Only pass true when
+     *   the whole listing was fetched.
+     */
+    fun syncRemoteTracks(sourceId: Long, items: List<TrackEntry>, prune: Boolean): SyncCounts {
+        val existing = HashMap<String, Long>()
+        db.rawQuery(
+            "SELECT uri, id FROM tracks WHERE source_id = ?", arrayOf(sourceId.toString()),
+        ).use { c ->
+            while (c.moveToNext()) existing[c.getString(0)] = c.getLong(1)
+        }
+
+        val ids = HashMap<String, Long>(items.size * 2)
+        var added = 0
+        var removed = 0
+        val d = db
+        d.beginTransaction()
+        try {
+            val ins = d.compileStatement(
+                "INSERT INTO tracks(uri, key, title, artist, album, genre, label, duration, " +
+                    "remote, added_at, source_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            )
+            val upd = d.compileStatement(
+                "UPDATE tracks SET title=?, artist=?, album=?, genre=?, label=?, remote=?, " +
+                    "duration = CASE WHEN analyzed = 1 AND duration > 0 THEN duration ELSE ? END " +
+                    "WHERE id=?",
+            )
+            for (t in items) {
+                val id = existing[t.uri]
+                if (id != null) {
+                    upd.bindString(1, t.title)
+                    upd.bindString(2, t.artist)
+                    upd.bindString(3, t.album)
+                    upd.bindString(4, t.genre)
+                    upd.bindString(5, t.label)
+                    upd.bindString(6, t.remote)
+                    upd.bindDouble(7, t.duration)
+                    upd.bindLong(8, id)
+                    upd.executeUpdateDelete()
+                    ids[t.uri] = id
+                } else if (t.uri !in ids) {
+                    ins.bindString(1, t.uri)
+                    ins.bindString(2, t.key)
+                    ins.bindString(3, t.title)
+                    ins.bindString(4, t.artist)
+                    ins.bindString(5, t.album)
+                    ins.bindString(6, t.genre)
+                    ins.bindString(7, t.label)
+                    ins.bindDouble(8, t.duration)
+                    ins.bindString(9, t.remote)
+                    ins.bindLong(10, if (t.addedAt == 0L) System.currentTimeMillis() else t.addedAt)
+                    ins.bindLong(11, sourceId)
+                    val newId = ins.executeInsert()
+                    if (newId > 0) {
+                        ids[t.uri] = newId
+                        added++
+                    }
+                }
+            }
+            if (prune) {
+                for ((uri, id) in existing) {
+                    if (uri !in ids) {
+                        deleteTrack(id)
+                        removed++
+                    }
+                }
+            }
+            d.setTransactionSuccessful()
+        } finally {
+            d.endTransaction()
+        }
+        return SyncCounts(ids, added, removed)
+    }
+
+    /** One synced crate: a stable server key, the name to show, and its tracks in order. */
+    data class RemoteCrate(val ext: String, val title: String, val trackIds: List<Long>)
+
+    /**
+     * Replaces every crate of [kind] that [sourceId] owns with [lists]. Crates
+     * the server no longer has are dropped; the user's own are never touched.
+     */
+    fun replaceRemoteCrates(sourceId: Long, kind: Int, lists: List<RemoteCrate>) {
+        val d = db
+        d.beginTransaction()
+        try {
+            val keep = HashSet<Long>()
+            val link = d.compileStatement(
+                "INSERT OR IGNORE INTO crate_tracks(crate_id, track_id, sort) VALUES(?,?,?)",
+            )
+            for (l in lists) {
+                d.execSQL("INSERT OR IGNORE INTO crates(name) VALUES(?)", arrayOf<Any>(l.ext))
+                val id = d.rawQuery(
+                    "SELECT id FROM crates WHERE name = ? LIMIT 1", arrayOf(l.ext),
+                ).use { c -> if (c.moveToFirst()) c.getLong(0) else -1L }
+                if (id < 0) continue
+                keep.add(id)
+                d.execSQL(
+                    "UPDATE crates SET title = ?, kind = ?, source_id = ? WHERE id = ?",
+                    arrayOf<Any>(l.title, kind, sourceId, id),
+                )
+                d.delete("crate_tracks", "crate_id = ?", arrayOf(id.toString()))
+                for ((i, trackId) in l.trackIds.withIndex()) {
+                    link.bindLong(1, id)
+                    link.bindLong(2, trackId)
+                    link.bindLong(3, i.toLong())
+                    link.executeInsert()
+                }
+            }
+            val stale = ArrayList<Long>()
+            d.rawQuery(
+                "SELECT id FROM crates WHERE source_id = ? AND kind = ?",
+                arrayOf(sourceId.toString(), kind.toString()),
+            ).use { c ->
+                while (c.moveToNext()) if (c.getLong(0) !in keep) stale.add(c.getLong(0))
+            }
+            for (id in stale) {
+                d.delete("crate_tracks", "crate_id = ?", arrayOf(id.toString()))
+                d.delete("crates", "id = ?", arrayOf(id.toString()))
+            }
+            d.setTransactionSuccessful()
+        } finally {
+            d.endTransaction()
+        }
     }
 
     fun addFolder(uri: String) {

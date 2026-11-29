@@ -104,6 +104,8 @@ object Scanner {
         var added = 0
         var removed = 0
         for (source in library.sources()) {
+            // A Plex source is not a folder tree; it is refreshed by its own sync.
+            if (source.kind == Source.KIND_PLEX) continue
             val treeUri = runCatching { Uri.parse(source.uri) }.getOrNull() ?: continue
             val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
                 ?: continue

@@ -20,7 +20,12 @@ import com.turntablet.dvs.audio.UsbAudio
 import androidx.documentfile.provider.DocumentFile
 import com.turntablet.dvs.data.AlbumArt
 import com.turntablet.dvs.data.Crate
+import com.turntablet.dvs.data.Group
 import com.turntablet.dvs.data.Library
+import com.turntablet.dvs.data.PlexApi
+import com.turntablet.dvs.data.PlexPrefs
+import com.turntablet.dvs.data.PlexServer
+import com.turntablet.dvs.data.PlexStore
 import com.turntablet.dvs.data.RekordboxImporter
 import com.turntablet.dvs.data.Source
 import com.turntablet.dvs.data.Scanner
@@ -73,6 +78,22 @@ data class AudioStatus(
     val outputChannels: Int = 0,
 )
 
+/** Everything the Plex sheet shows. */
+data class PlexUi(
+    val linked: Boolean = false,
+    /** The code to type in at plex.tv/link while a sign-in is waiting. */
+    val code: String = "",
+    val servers: List<PlexServer> = emptyList(),
+    val serverName: String = "",
+    val connected: Boolean = false,
+    /** Hand-typed server address, tried before anything plex.tv advertises. */
+    val address: String = "",
+    val status: String = "",
+    val busy: Boolean = false,
+    val offlineCount: Int = 0,
+    val offlineBytes: Long = 0,
+)
+
 class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
@@ -91,6 +112,9 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     val library = Library(app)
     private val cache = PcmCache(app)
+    private val plexPrefs = PlexPrefs(app)
+    private val plexApi = PlexApi(plexPrefs.clientId)
+    private val plexStore = PlexStore(app)
 
     /** Where cached album art lives; the library rows read from here. */
     val artDir: java.io.File get() = cache.cacheDir
@@ -141,6 +165,31 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     var sortBy by mutableStateOf("artist")
         private set
     var selectedTrack by mutableStateOf<TrackEntry?>(null)
+        private set
+
+    /**
+     * What the library list is grouped by: "tracks" for the flat list, a
+     * column ("artist", "album", "label", "genre"), or "playlist" /
+     * "collection" for crates a Plex sync owns.
+     */
+    var facet by mutableStateOf("tracks")
+        private set
+
+    /** The rows of the grouped view - artists, labels, playlists... */
+    var groups by mutableStateOf<List<Group>>(emptyList())
+        private set
+
+    /** The group that has been opened, or null while the groups themselves are listed. */
+    var drill by mutableStateOf<String?>(null)
+        private set
+
+    var plex by mutableStateOf(PlexUi())
+        private set
+
+    /** Cache keys of the Plex tracks whose files are held on the tablet. */
+    var offlineKeys by mutableStateOf<Set<String>>(emptySet())
+        private set
+    var offlineBusy by mutableStateOf(false)
         private set
     var scanStatus by mutableStateOf("")
     private var rescanning = false
@@ -225,6 +274,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         refreshSources()
         startPolling()
         debugHost = this
+        plex = PlexUi(
+            linked = plexPrefs.userToken.isNotEmpty(),
+            serverName = plexPrefs.server?.name ?: "",
+            connected = plexPrefs.base.isNotEmpty(),
+            address = plexPrefs.address,
+        )
+        viewModelScope.launch(Dispatchers.IO) { refreshOffline() }
     }
 
     // ---- polling --------------------------------------------------------
@@ -463,12 +519,67 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         browseJob?.cancel()
         browseJob = viewModelScope.launch(Dispatchers.IO) {
             if (debounceMs > 0) delay(debounceMs)
-            val list = library.browse(searchTerm, sortBy, activeSource?.id, activeCrate?.id)
+            val f = facet
+            val d = drill
+            val term = searchTerm
+            val src = activeSource?.id
+            if (f != "tracks" && d == null) {
+                // Grouped view: list the artists, labels, playlists...
+                val list = when (f) {
+                    "playlist", "collection" -> {
+                        val kind = if (f == "playlist") Crate.KIND_PLEX_PLAYLIST
+                        else Crate.KIND_PLEX_COLLECTION
+                        library.crates().filter {
+                            it.kind == kind && (src == null || it.sourceId == src) &&
+                                (term.isBlank() || it.name.contains(term.trim(), ignoreCase = true))
+                        }.map { Group(it.name, it.count, it.id) }
+                    }
+                    else -> library.groups(f, term, src)
+                }
+                ensureActive()
+                withContext(Dispatchers.Main) { groups = list }
+                return@launch
+            }
+            val crate = activeCrate
+            val field = if (d != null && f in Library.groupColumns) f else null
+            // A synced playlist was ordered on purpose, so the default sort
+            // inside one is that order rather than by artist.
+            val sort = if (sortBy == "artist" && crate?.kind == Crate.KIND_PLEX_PLAYLIST) "order" else sortBy
+            val list = library.browse(term, sort, src, crate?.id, field, d)
             // The query itself cannot be interrupted; drop its result if a
             // newer one has replaced it in the meantime.
             ensureActive()
             withContext(Dispatchers.Main) { tracks = list }
         }
+    }
+
+    // ---- grouped browsing -------------------------------------------------
+
+    /** Named `select...`: a `setFacet` would clash with the property's own setter. */
+    fun selectFacet(f: String) {
+        facet = f
+        drill = null
+        // A synced playlist is only ever reached through its facet, so
+        // leaving the facet has to let go of it too.
+        if (activeCrate?.kind != Crate.KIND_USER) activeCrate = null
+        refreshLibrary()
+    }
+
+    fun openGroup(g: Group) {
+        drill = g.name
+        if (facet == "playlist" || facet == "collection") {
+            activeCrate = crates.firstOrNull { it.id == g.id }
+        }
+        // The search was narrowing the groups. Carried over it would go on
+        // to filter the tracks inside, and hide most of a playlist.
+        searchTerm = ""
+        refreshLibrary()
+    }
+
+    fun closeGroup() {
+        drill = null
+        if (activeCrate?.kind != Crate.KIND_USER) activeCrate = null
+        refreshLibrary()
     }
 
     // ---- sources (imported folders and sticks) --------------------------
@@ -502,10 +613,18 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             val n = library.deleteSource(source.id)
             val list = library.sources()
             val crateList = library.crates()
+            if (source.kind == Source.KIND_PLEX && list.none { it.kind == Source.KIND_PLEX }) {
+                plexStore.clear()
+                refreshOffline()
+            }
             withContext(Dispatchers.Main) {
                 sources = list
                 crates = crateList
                 if (activeSource?.id == source.id) activeSource = null
+                if (activeCrate != null && crateList.none { it.id == activeCrate?.id }) {
+                    activeCrate = null
+                    drill = null
+                }
                 scanStatus = "Removed ${source.name}: $n tracks"
                 refreshLibrary()
             }
@@ -541,6 +660,9 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 var skipped = 0
                 var gone = 0
                 for ((i, t) in all.withIndex()) {
+                    // A server being out of reach says nothing about whether
+                    // its tracks still exist; the Plex sync prunes those.
+                    if (t.isPlex) continue
                     if (t.sourceId in offline) {
                         skipped++
                         continue
@@ -739,7 +861,9 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             // makes each visible row re-check its cover.
             val artFile = AlbumArt.file(cache.cacheDir, t.key)
             val hadArt = artFile.exists()
-            AlbumArt.ensure(getApplication(), cache.cacheDir, t.key, t.uri)
+            // Not for Plex: there is no file to read tags from, and handing
+            // the retriever a plex:// address can stall it on a network try.
+            if (!t.isPlex) AlbumArt.ensure(getApplication(), cache.cacheDir, t.key, t.uri)
             if (!hadArt && artFile.length() > 0L) {
                 withContext(Dispatchers.Main) { artGeneration++ }
             }
@@ -772,6 +896,48 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val decodeLocks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
 
+    /**
+     * Decodes [t] into [pcm] from wherever its audio lives. A Plex track
+     * comes from the copy kept offline if there is one, and is otherwise
+     * downloaded whole first: decoding straight off the network would stall
+     * mid-track on a poor link, and gives the load bar nothing to show.
+     */
+    private fun decodeSource(
+        t: TrackEntry,
+        pcm: java.io.File,
+        onProgress: ((Float) -> Unit)? = null,
+        isCancelled: () -> Boolean = { false },
+    ): com.turntablet.dvs.audio.DecodedPcm? {
+        val app = getApplication<Application>()
+        if (!t.isPlex) return TrackDecoder.decode(app, Uri.parse(t.uri), pcm, onProgress, isCancelled)
+
+        val kept = plexStore.file(t)
+        if (kept.exists() && kept.length() > 0) {
+            return TrackDecoder.decode(app, Uri.fromFile(kept), pcm, onProgress, isCancelled)
+        }
+        val tmp = java.io.File(app.cacheDir, "plexdl/${t.key}.${PlexApi.extension(t.remote)}")
+        try {
+            val t0 = System.currentTimeMillis()
+            if (!plexFetch(t, tmp, isCancelled) { p -> onProgress?.invoke(p * 0.7f) }) return null
+            val t1 = System.currentTimeMillis()
+            val mb = tmp.length() / (1024.0 * 1024.0)
+            val decoded = TrackDecoder.decode(
+                app, Uri.fromFile(tmp), pcm, { p -> onProgress?.invoke(0.7f + 0.3f * p) }, isCancelled,
+            )
+            // Where the time went, shown after the load: a slow route and a
+            // slow decode need different fixes and look identical otherwise.
+            val fetchS = (t1 - t0) / 1000.0
+            plexNote = "Plex: %.0f MB in %.0f s (%.1f MB/s) via %s, decode %.0f s".format(
+                mb, fetchS, if (fetchS > 0) mb / fetchS else 0.0, plexRoute(),
+                (System.currentTimeMillis() - t1) / 1000.0,
+            )
+            Log.i(TAG, plexNote)
+            return decoded
+        } finally {
+            tmp.delete()
+        }
+    }
+
     private suspend fun ensureDecoded(
         t: TrackEntry,
         onProgress: ((Float) -> Unit)? = null,
@@ -780,9 +946,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         val pcm = cache.pcmFile(t.key)
         var entry = t
         if (!cache.has(t.key)) {
-            val decoded = TrackDecoder.decode(
-                getApplication(), Uri.parse(t.uri), pcm, onProgress, isCancelled,
-            ) ?: return@withLock null
+            val decoded = decodeSource(t, pcm, onProgress, isCancelled)
+                ?: return@withLock null
             if (decoded.rate != t.rate) {
                 entry = t.copy(rate = decoded.rate)
                 library.upsertTrack(entry)
@@ -825,6 +990,9 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun fillArt(tracks: List<TrackEntry>) {
         var found = 0
         for (t in tracks) {
+            // Art is read out of the file's own tags, which a Plex track
+            // does not have on the tablet.
+            if (t.isPlex) continue
             if (AlbumArt.ensure(getApplication(), cache.cacheDir, t.key, t.uri) != null) found++
         }
         if (found > 0) withContext(Dispatchers.Main) { artGeneration++ }
@@ -835,7 +1003,10 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         // started, but pressing ANALYSE again once it ends picks them up.
         if (analyzeJob?.isActive == true) return
         analyzeJob = viewModelScope.launch(Dispatchers.IO + jobFailed("Analysis")) {
-            val pending = library.unanalyzed()
+            // Analysis needs the audio. For Plex that would mean downloading
+            // the entire server library, so only tracks kept offline count.
+            val keys = plexStore.keys()
+            val pending = library.unanalyzed().filter { !it.isPlex || it.key in keys }
             for ((i, t) in pending.withIndex()) {
                 withContext(Dispatchers.Main) {
                     scanStatus = "Analysing ${i + 1}/${pending.size}: ${t.title}"
@@ -916,15 +1087,29 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 updateDeck(deckIndex) { it.copy(loading = true, loadProgress = 0f, track = t) }
             }
 
+            val loadStart = System.currentTimeMillis()
+            plexNote = ""
             val entry = ensureDecoded(t, onProgress = { p ->
                 viewModelScope.launch(Dispatchers.Main) {
                     updateDeck(deckIndex) { it.copy(loadProgress = p) }
                 }
             })
+            if (entry != null && plexNote.isNotBlank()) {
+                val note = plexNote + ", total %.0f s".format(
+                    (System.currentTimeMillis() - loadStart) / 1000.0,
+                )
+                Log.i(TAG, note)
+                withContext(Dispatchers.Main) { scanStatus = note }
+            }
             if (entry == null) {
                 withContext(Dispatchers.Main) {
                     updateDeck(deckIndex) { it.copy(loading = false, track = null) }
-                    scanStatus = "Could not decode ${t.title}"
+                    scanStatus = if (t.isPlex && !plexStore.file(t).exists()) {
+                        "Could not fetch ${t.title} from Plex" +
+                            (plexError.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+                    } else {
+                        "Could not decode ${t.title}"
+                    }
                 }
                 return@launch
             }
@@ -1260,7 +1445,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 // alongside a prefetch of the same track.
                 decodeLocks.getOrPut(track.key) { Mutex() }.withLock {
                     if (!cache.has(track.key)) {
-                        TrackDecoder.decode(getApplication(), Uri.parse(track.uri), pcm) ?: return@launch
+                        decodeSource(track, pcm) ?: return@launch
                     }
                 }
             }
@@ -1290,6 +1475,331 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 NativeEngine.nativeSetBeatGrid(i, updated.bpm, updated.firstBeat)
                 updateDeck(i) { it.copy(track = updated) }
             }
+        }
+    }
+
+    // ---- Plex -------------------------------------------------------------
+
+    private var plexJob: Job? = null
+    private var offlineJob: Job? = null
+
+    /** Why the last fetch failed, for the status line. */
+    @Volatile
+    private var plexError = ""
+
+    /** Timings of the last on-demand fetch, for the status line. */
+    @Volatile
+    private var plexNote = ""
+
+    /** The address in use, flagged when it is Plex's bandwidth-capped relay. */
+    private fun plexRoute(): String {
+        val base = plexPrefs.base
+        val relay = plexPrefs.server?.connections?.any { it.relay && it.uri.trimEnd('/') == base } == true
+        return base.substringAfter("://").substringBefore('/') + if (relay) " (PLEX RELAY - slow)" else ""
+    }
+
+    private suspend fun plexSay(msg: String) = withContext(Dispatchers.Main) {
+        plex = plex.copy(status = msg)
+    }
+
+    private fun plexWhy(e: Exception): String = when {
+        e is PlexApi.HttpError && e.code == 401 -> "sign-in expired - sign out and link again"
+        e is PlexApi.HttpError -> "HTTP ${e.code}"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
+    /** Re-reads which tracks are held offline. Touches the disk; call off the UI thread. */
+    private fun refreshOffline() {
+        val keys = plexStore.keys()
+        val bytes = plexStore.bytes()
+        viewModelScope.launch(Dispatchers.Main) {
+            offlineKeys = keys
+            plex = plex.copy(offlineCount = keys.size, offlineBytes = bytes)
+        }
+    }
+
+    /**
+     * Starts a sign-in: plex.tv hands back a short code, the user types it
+     * in at plex.tv/link on any device, and polling picks up the token. No
+     * password is ever entered on the tablet.
+     */
+    fun plexLink() {
+        if (plexJob?.isActive == true) return
+        plexJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                plexSay("Asking plex.tv for a code...")
+                val pin = plexApi.createPin()
+                withContext(Dispatchers.Main) {
+                    plex = plex.copy(code = pin.code, status = "Waiting for the code to be entered...")
+                }
+                var token: String? = null
+                val deadline = System.currentTimeMillis() + 10 * 60 * 1000
+                while (isActive && token == null && System.currentTimeMillis() < deadline) {
+                    delay(2000)
+                    token = runCatching { plexApi.checkPin(pin.id) }.getOrNull()
+                }
+                if (token == null) {
+                    withContext(Dispatchers.Main) {
+                        plex = plex.copy(code = "", status = "The code expired - try again")
+                    }
+                    return@launch
+                }
+                plexPrefs.userToken = token
+                withContext(Dispatchers.Main) {
+                    plex = plex.copy(linked = true, code = "", status = "Linked. Finding your server...")
+                }
+                plexLoadServers()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    plex = plex.copy(code = "", status = "Could not reach plex.tv: ${plexWhy(e)}")
+                }
+            }
+        }
+    }
+
+    fun plexCancelLink() {
+        plexJob?.cancel()
+        plex = plex.copy(code = "", status = "")
+    }
+
+    private suspend fun plexLoadServers() {
+        val list = try {
+            plexApi.servers(plexPrefs.userToken)
+        } catch (e: Exception) {
+            // plex.tv being unreachable must not stop a server we already
+            // know from being used - at a gig there may be no internet at
+            // all, only the tailnet.
+            val known = plexPrefs.server
+            if (known != null) {
+                plexConnect(known)
+            } else {
+                plexSay("Could not list servers: ${plexWhy(e)}")
+            }
+            return
+        }
+        withContext(Dispatchers.Main) { plex = plex.copy(servers = list) }
+        val current = plexPrefs.server
+        val pick = list.firstOrNull { it.id == current?.id } ?: list.singleOrNull()
+        when {
+            pick != null -> plexConnect(pick)
+            list.isEmpty() -> plexSay("No Plex servers on this account")
+            else -> plexSay("Choose a server")
+        }
+    }
+
+    private suspend fun plexConnect(server: PlexServer) {
+        plexPrefs.server = server
+        withContext(Dispatchers.Main) {
+            plex = plex.copy(serverName = server.name, status = "Connecting to ${server.name}...")
+        }
+        val base = plexApi.resolve(server, plexPrefs.address)
+        plexPrefs.base = base ?: ""
+        withContext(Dispatchers.Main) {
+            plex = plex.copy(
+                connected = base != null,
+                status = if (base != null) {
+                    "Connected to ${server.name} at ${base.substringAfter("://")}"
+                } else {
+                    "Cannot reach ${server.name}. If it is on Tailscale, check Tailscale " +
+                        "is on and enter the server's Tailscale address below."
+                },
+            )
+        }
+    }
+
+    /** Called when the sheet opens: the server's addresses may have changed since last time. */
+    fun plexRefresh() {
+        if (plexPrefs.userToken.isEmpty() || plex.busy || plexJob?.isActive == true) return
+        plexJob = viewModelScope.launch(Dispatchers.IO) {
+            plexLoadServers()
+            refreshOffline()
+        }
+    }
+
+    fun plexChooseServer(server: PlexServer) {
+        plexJob?.cancel()
+        plexJob = viewModelScope.launch(Dispatchers.IO) { plexConnect(server) }
+    }
+
+    fun plexSetAddress(raw: String) {
+        val a = PlexApi.normalizeAddress(raw)
+        plexPrefs.address = a
+        plex = plex.copy(address = a)
+        val server = plexPrefs.server ?: return
+        plexJob?.cancel()
+        plexJob = viewModelScope.launch(Dispatchers.IO) { plexConnect(server) }
+    }
+
+    /** Signs out. The synced library stays until its source chip is removed. */
+    fun plexSignOut() {
+        plexJob?.cancel()
+        plexPrefs.signOut()
+        plex = plex.copy(
+            linked = false, code = "", servers = emptyList(), serverName = "",
+            connected = false, status = "Signed out",
+        )
+    }
+
+    fun plexSync() {
+        if (plex.busy) return
+        plex = plex.copy(busy = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            val msg = try {
+                val (base, server) = plexBase(probe = true)
+                    ?: throw java.io.IOException("server not reachable")
+                val r = plexApi.sync(base, server, library) { m ->
+                    viewModelScope.launch(Dispatchers.Main) {
+                        scanStatus = m
+                        plex = plex.copy(status = m)
+                    }
+                }
+                buildString {
+                    append("Plex: ${r.tracks} tracks")
+                    if (r.added > 0) append(", ${r.added} new")
+                    if (r.removed > 0) append(", ${r.removed} gone")
+                    append(", ${r.playlists} playlists, ${r.collections} collections")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "plex sync failed", e)
+                "Plex sync failed: ${plexWhy(e)}"
+            }
+            val crateList = library.crates()
+            withContext(Dispatchers.Main) {
+                plex = plex.copy(busy = false, status = msg, connected = plexPrefs.base.isNotEmpty())
+                scanStatus = msg
+                crates = crateList
+                refreshSources()
+                refreshLibrary()
+            }
+        }
+    }
+
+    /**
+     * Where the server is, and its token. Uses the address that last worked;
+     * [probe] looks again, for when that one has stopped answering (the
+     * tablet moved from the home network to the tailnet, say).
+     */
+    private fun plexBase(probe: Boolean = false): Pair<String, PlexServer>? {
+        val server = plexPrefs.server ?: return null
+        val cached = plexPrefs.base
+        if (!probe && cached.isNotEmpty()) return cached to server
+        val base = plexApi.resolve(server, plexPrefs.address)
+        plexPrefs.base = base ?: ""
+        return base?.let { it to server }
+    }
+
+    /** Downloads one track's original file to [dest]. Blocking. */
+    private fun plexFetch(
+        t: TrackEntry,
+        dest: java.io.File,
+        shouldStop: () -> Boolean = { false },
+        onProgress: ((Float) -> Unit)? = null,
+    ): Boolean {
+        val owner = t.uri.removePrefix("plex://").substringBefore('/')
+        if (plexPrefs.server?.id != owner) {
+            plexError = "not signed in to that server"
+            return false
+        }
+        for (attempt in 0..1) {
+            val (base, server) = plexBase(probe = attempt == 1) ?: run {
+                plexError = "server not reachable"
+                return false
+            }
+            try {
+                plexApi.download(base, t.remote, server.token, dest, onProgress, shouldStop)
+                plexError = ""
+                return true
+            } catch (e: Exception) {
+                if (shouldStop()) return false
+                plexError = plexWhy(e)
+                Log.w(TAG, "plex fetch failed for ${t.title} (attempt $attempt): $plexError")
+                // A 404 is the server saying the file moved; a second address
+                // will not find it either.
+                if (e is PlexApi.HttpError) return false
+            }
+        }
+        return false
+    }
+
+    /**
+     * Keeps the original file of every Plex track in [list] on the tablet,
+     * and analyses each while it is at it, so a crate prepared at home plays
+     * with grids and waveforms where there is no route to the server.
+     * Calling it again while it runs stops it.
+     */
+    fun keepOffline(list: List<TrackEntry>) {
+        if (offlineJob?.isActive == true) {
+            offlineJob?.cancel()
+            return
+        }
+        val want = list.filter { it.isPlex }
+        if (want.isEmpty()) return
+        offlineBusy = true
+        offlineJob = viewModelScope.launch(Dispatchers.IO) {
+            var done = 0
+            var failed = 0
+            var stopped = ""
+            // Cancelling throws out of the status updates below, and the
+            // button must still come back from STOP when it does.
+            try {
+            for ((i, t) in want.withIndex()) {
+                if (!isActive) break
+                val dest = plexStore.file(t)
+                if (!dest.exists() || dest.length() == 0L) {
+                    // Leave headroom: the decode below needs room for PCM,
+                    // and a full disk mid-set is worse than a short crate.
+                    if (plexStore.freeBytes() < 1024L * 1024 * 1024) {
+                        stopped = " - stopped, under 1 GB free"
+                        break
+                    }
+                    withContext(Dispatchers.Main) {
+                        scanStatus = "Offline ${i + 1}/${want.size}: ${t.title}  (tap STOP to cancel)"
+                    }
+                    if (!plexFetch(t, dest, { !isActive })) {
+                        if (!isActive) break
+                        failed++
+                        // One bad file is worth skipping; the server going
+                        // away is not worth 500 timeouts.
+                        if (plexError == "server not reachable") {
+                            stopped = " - stopped, server not reachable"
+                            break
+                        }
+                        continue
+                    }
+                }
+                done++
+                val fresh = library.findByUri(t.uri) ?: t
+                if (!fresh.analyzed && isActive) {
+                    withContext(Dispatchers.Main) {
+                        scanStatus = "Analysing ${i + 1}/${want.size}: ${t.title}"
+                    }
+                    ensureDecoded(fresh, isCancelled = { !isActive })
+                }
+            }
+            } finally {
+            refreshOffline()
+            withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                offlineBusy = false
+                scanStatus = buildString {
+                    append("Offline: $done of ${want.size} tracks on the tablet")
+                    if (failed > 0) append(", $failed failed")
+                    append(stopped)
+                }
+                refreshLibrary()
+            }
+            }
+        }
+    }
+
+    /** Frees every file kept offline. The library and its analysis are untouched. */
+    fun clearOffline() {
+        offlineJob?.cancel()
+        viewModelScope.launch(Dispatchers.IO) {
+            val n = plexStore.clear()
+            refreshOffline()
+            plexSay("Removed $n offline files")
         }
     }
 

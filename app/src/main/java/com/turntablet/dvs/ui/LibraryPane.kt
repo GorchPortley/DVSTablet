@@ -20,6 +20,7 @@ import com.turntablet.dvs.data.AlbumArt
 import java.io.File
 import androidx.compose.foundation.Canvas
 import com.turntablet.dvs.data.Crate
+import com.turntablet.dvs.data.Group
 import com.turntablet.dvs.data.Source
 import com.turntablet.dvs.data.Waveform
 import androidx.compose.foundation.background
@@ -97,8 +98,25 @@ fun LibraryPane(
     onTogglePreview: () -> Unit,
     onStopPreview: () -> Unit,
     onSeekPreview: (Double) -> Unit,
+    facet: String,
+    groups: List<Group>,
+    drill: String?,
+    onFacet: (String) -> Unit,
+    onOpenGroup: (Group) -> Unit,
+    onCloseGroup: () -> Unit,
+    onPlex: () -> Unit,
+    offlineKeys: Set<String>,
+    offlineBusy: Boolean,
+    onKeepOffline: (List<TrackEntry>) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val showingGroups = facet != "tracks" && drill == null
+    // Plex tracks in view that are not on the tablet yet - what KEEP OFFLINE would fetch.
+    val toFetch = remember(tracks, offlineKeys, showingGroups) {
+        if (showingGroups) 0 else tracks.count { it.isPlex && it.key !in offlineKeys }
+    }
+    var confirmOffline by remember(tracks) { mutableStateOf(false) }
+
     Column(modifier = modifier.background(Palette.Panel)) {
 
         // ---- toolbar ----
@@ -128,7 +146,12 @@ fun LibraryPane(
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner ->
                         if (searchTerm.isEmpty()) {
-                            Text("Search title, artist, album…", color = Palette.TextDim, fontSize = 13.sp)
+                            Text(
+                                if (showingGroups) "Search ${facetPlural(facet).lowercase()}…"
+                                else "Search title, artist, album, label…",
+                                color = Palette.TextDim,
+                                fontSize = 13.sp,
+                            )
                         }
                         inner()
                     },
@@ -163,6 +186,20 @@ fun LibraryPane(
             Spacer(Modifier.width(4.dp))
             ToolbarButton("+ REKORDBOX USB", onAddRekordbox)
             Spacer(Modifier.width(4.dp))
+            ToolbarButton("PLEX", onPlex)
+            Spacer(Modifier.width(4.dp))
+            // Fetching a whole crate is slow and takes real storage, so it
+            // says how many first and wants a second tap.
+            if (offlineBusy) {
+                ToolbarButton("STOP FETCH") { onKeepOffline(emptyList()) }
+                Spacer(Modifier.width(4.dp))
+            } else if (toFetch > 0) {
+                ToolbarButton(if (confirmOffline) "FETCH $toFetch?" else "KEEP OFFLINE") {
+                    if (confirmOffline) onKeepOffline(tracks)
+                    confirmOffline = !confirmOffline
+                }
+                Spacer(Modifier.width(4.dp))
+            }
             ToolbarButton("PURGE MISSING", onPurge)
             Spacer(Modifier.width(4.dp))
             ToolbarButton("ANALYSE", onAnalyze)
@@ -202,9 +239,21 @@ fun LibraryPane(
             onRemove = onRemoveSource,
         )
 
+        // ---- browse by ----
+        FacetBar(
+            facet = facet,
+            drill = drill,
+            hasPlaylists = crates.any { it.kind == Crate.KIND_PLEX_PLAYLIST },
+            hasCollections = crates.any { it.kind == Crate.KIND_PLEX_COLLECTION },
+            onFacet = onFacet,
+            onCloseGroup = onCloseGroup,
+        )
+
         // ---- crates ----
+        // Synced playlists and collections can run to hundreds, which is
+        // what the browse row is for; this strip stays the user's own.
         CrateBar(
-            crates = crates,
+            crates = crates.filter { it.kind == Crate.KIND_USER },
             active = activeCrate,
             canAdd = selected != null,
             onSelectCrate = onSelectCrate,
@@ -230,6 +279,11 @@ fun LibraryPane(
             )
         }
 
+        if (showingGroups) {
+            GroupList(facet, groups, onOpenGroup, Modifier.fillMaxSize())
+            return@Column
+        }
+
         // ---- column headers ----
         Row(
             modifier = Modifier
@@ -252,7 +306,8 @@ fun LibraryPane(
                     Text("No tracks yet", color = Palette.TextDim, fontSize = 15.sp)
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        "Use + FOLDER to point at the music on your tablet.",
+                        if (drill != null || searchTerm.isNotBlank()) "Nothing matches here."
+                        else "Use + FOLDER for music on the tablet, or PLEX to link your server.",
                         color = Palette.TextDim,
                         fontSize = 12.sp,
                     )
@@ -264,12 +319,154 @@ fun LibraryPane(
                     TrackRow(
                         track = t,
                         isSelected = selected?.id == t.id,
+                        offline = if (t.isPlex) t.key in offlineKeys else null,
                         artDir = artDir,
                     artGeneration = artGeneration,
                     previewEnabled = previewEnabled,
                     onPreview = { onPreview(t) },
                     onSelect = { onSelect(t) },
                         onLoad = { deck -> onLoad(deck, t) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private val facets = listOf(
+    "tracks" to "TRACKS",
+    "artist" to "ARTISTS",
+    "album" to "ALBUMS",
+    "label" to "LABELS",
+    "genre" to "GENRES",
+    "playlist" to "PLAYLISTS",
+    "collection" to "COLLECTIONS",
+)
+
+private fun facetPlural(facet: String) = facets.firstOrNull { it.first == facet }?.second ?: "TRACKS"
+
+/**
+ * Browse strip: turns the track list into a list of artists, labels,
+ * playlists and so on. A server library is far too big to scroll flat, and
+ * far too many playlists to lay out as chips.
+ */
+@Composable
+private fun FacetBar(
+    facet: String,
+    drill: String?,
+    hasPlaylists: Boolean,
+    hasCollections: Boolean,
+    onFacet: (String) -> Unit,
+    onCloseGroup: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Palette.Panel)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("BROWSE", color = Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(8.dp))
+        facets.forEach { (key, label) ->
+            if (key == "playlist" && !hasPlaylists) return@forEach
+            if (key == "collection" && !hasCollections) return@forEach
+            val on = facet == key
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (on) Palette.Accent.copy(alpha = 0.2f) else Palette.PanelHigh)
+                    .border(1.dp, if (on) Palette.Accent else Palette.Border, RoundedCornerShape(5.dp))
+                    .clickable { onFacet(key) }
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+            ) {
+                Text(
+                    label,
+                    color = if (on) Palette.Accent else Palette.Text,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+        }
+        if (drill != null) {
+            Spacer(Modifier.width(8.dp))
+            // What is open, and the way back out of it.
+            Row(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Palette.Warn.copy(alpha = 0.15f))
+                    .border(1.dp, Palette.Warn, RoundedCornerShape(5.dp))
+                    .clickable { onCloseGroup() }
+                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "‹  $drill",
+                    color = Palette.Warn,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupList(
+    facet: String,
+    groups: List<Group>,
+    onOpen: (Group) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Palette.Background)
+                .padding(horizontal = 10.dp, vertical = 4.dp),
+        ) {
+            Text(
+                "${groups.size} ${facetPlural(facet)}",
+                Modifier.weight(1f), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+            )
+            Text("TRACKS", Modifier.width(70.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        }
+        if (groups.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Nothing here", color = Palette.TextDim, fontSize = 15.sp)
+            }
+            return@Column
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            // Names repeat across playlists and collections; the index keeps keys unique.
+            items(groups.size, key = { i -> "$i/${groups[i].id}/${groups[i].name}" }) { i ->
+                val g = groups[i]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Palette.Panel)
+                        .clickable { onOpen(g) }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        g.name,
+                        Modifier.weight(1f),
+                        Palette.Text,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        "${g.count}",
+                        Modifier.width(70.dp),
+                        Palette.TextDim,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
                     )
                 }
             }
@@ -319,7 +516,11 @@ private fun SourceBar(
                 SourceChip(
                     label = "${src.name} (${src.count})",
                     selected = active?.id == src.id,
-                    isUsb = src.kind == Source.KIND_REKORDBOX,
+                    tag = when (src.kind) {
+                        Source.KIND_REKORDBOX -> "USB  "
+                        Source.KIND_PLEX -> "PLEX  "
+                        else -> ""
+                    },
                     onClick = { onSelect(src) },
                     onRemove = {
                         // Two taps: removing a source throws away every track
@@ -346,7 +547,7 @@ private fun SourceChip(
     onClick: () -> Unit,
     onRemove: (() -> Unit)?,
     confirming: Boolean,
-    isUsb: Boolean = false,
+    tag: String = "",
 ) {
     Row(
         modifier = Modifier
@@ -370,7 +571,7 @@ private fun SourceChip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            (if (isUsb) "USB  " else "") + label,
+            tag + label,
             color = if (selected) Palette.Accent else Palette.Text,
             fontSize = 11.sp,
             maxLines = 1,
@@ -832,6 +1033,8 @@ private fun ToolbarButton(label: String, onClick: () -> Unit) {
 private fun TrackRow(
     track: TrackEntry,
     isSelected: Boolean,
+    /** null for a local file; for a Plex track, whether its file is on the tablet. */
+    offline: Boolean?,
     artDir: File,
     artGeneration: Int,
     previewEnabled: Boolean,
@@ -849,14 +1052,25 @@ private fun TrackRow(
     ) {
         Cover(artDir, track.key, artGeneration, 28.dp)
         Spacer(Modifier.width(8.dp))
-        Text(
-            track.title,
-            Modifier.weight(3f),
-            Palette.Text,
-            fontSize = 13.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(Modifier.weight(3f), verticalAlignment = Alignment.CenterVertically) {
+            // Filled: on the tablet, plays with no network. Hollow: fetched
+            // from the server when loaded.
+            if (offline != null) {
+                Text(
+                    if (offline) "●" else "○",
+                    color = if (offline) Palette.Accent else Palette.TextDim,
+                    fontSize = 9.sp,
+                    modifier = Modifier.width(14.dp),
+                )
+            }
+            Text(
+                track.title,
+                color = Palette.Text,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Text(
             track.artist,
             Modifier.weight(2f),

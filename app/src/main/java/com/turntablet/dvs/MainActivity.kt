@@ -49,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.turntablet.dvs.ui.DeckPanel
 import com.turntablet.dvs.ui.OverviewWaveform
 import com.turntablet.dvs.ui.Palette
+import com.turntablet.dvs.ui.PlexSheet
 import com.turntablet.dvs.ui.ScrollingWaveform
 import com.turntablet.dvs.ui.SetupSheet
 import com.turntablet.dvs.ui.TurnTabletTheme
@@ -92,6 +93,7 @@ class MainActivity : ComponentActivity() {
 fun DjScreen(vm: DjViewModel = viewModel()) {
     val context = LocalContext.current
     var showSetup by remember { mutableStateOf(false) }
+    var showPlex by remember { mutableStateOf(false) }
     var zoomSeconds by remember { mutableStateOf(8.0) }
     var libraryView by remember { mutableStateOf(false) }
     var pendingAudioOut by remember { mutableStateOf(0) }
@@ -304,12 +306,39 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 onTogglePreview = vm::togglePreview,
                 onStopPreview = vm::stopPreview,
                 onSeekPreview = vm::seekPreview,
+                facet = vm.facet,
+                groups = vm.groups,
+                drill = vm.drill,
+                onFacet = vm::selectFacet,
+                onOpenGroup = vm::openGroup,
+                onCloseGroup = vm::closeGroup,
+                onPlex = {
+                    showPlex = true
+                    vm.plexRefresh()
+                },
+                offlineKeys = vm.offlineKeys,
+                offlineBusy = vm.offlineBusy,
+                onKeepOffline = vm::keepOffline,
                 onNudgeGrid = vm::nudgeGrid,
                 onNudgeGridBeats = vm::nudgeGridBeats,
                 onReanalyze = vm::reanalyze,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         }
+    }
+
+    if (showPlex) {
+        PlexSheet(
+            ui = vm.plex,
+            onLink = vm::plexLink,
+            onCancelLink = vm::plexCancelLink,
+            onChooseServer = vm::plexChooseServer,
+            onSetAddress = vm::plexSetAddress,
+            onSync = vm::plexSync,
+            onClearOffline = vm::clearOffline,
+            onSignOut = vm::plexSignOut,
+            onDismiss = { showPlex = false },
+        )
     }
 
     if (showSetup) {
