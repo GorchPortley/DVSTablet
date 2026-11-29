@@ -97,6 +97,11 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 |---|---|---|---|---|---|---|---|---|
 | 46 | [T-038](tickets/T-038-waveform-drag.md) | Drag the waveforms to move through the track | P2 | S | sonnet | tab | — | TODO |
 
+| # | ID | Title | P | Size | Model | HW | Depends on | Status |
+|---|---|---|---|---|---|---|---|---|
+| 47 | [T-039](tickets/T-039-midi-controllers.md) | Pioneer DDJ / USB MIDI controllers drive the decks | P2 | L | sonnet | yes | T-016 | TODO |
+| 48 | [T-040](tickets/T-040-pioneer-djm-driver.md) | Pioneer DJM mixers as the audio interface | P2 | XL | opus | yes | — | BLOCKED |
+
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
 - Deliberately excluded (README "settled" list): ring size, engine period, queue depth, 96 kHz, ring-level servo, `start_frame` counters, input trim as an SNR fix.
