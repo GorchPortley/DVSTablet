@@ -62,6 +62,20 @@ const Control k750Controls[] = {
     {"Input 4 Capture Switch", kWIndexCapture, 0x0401, DJM_OPTS(k750Cap4)},
 };
 
+// DJM-850 (08e4:0163): snd_djm_opts_850_*, snd_djm_ctls_850. Capture only, no
+// playback switches. LINE is code 0x01 here (Model::swapLineCodes).
+const uint16_t k850Cap1[] = {0x0100, 0x0103, 0x0106, 0x0107, 0x0108, 0x0109, 0x010a, 0x010f};
+const uint16_t k850Cap2[] = {0x0200, 0x0201, 0x0206, 0x0207, 0x0208, 0x0209, 0x020a, 0x020f};
+const uint16_t k850Cap3[] = {0x0300, 0x0301, 0x0306, 0x0307, 0x0308, 0x0309, 0x030a, 0x030f};
+const uint16_t k850Cap4[] = {0x0400, 0x0403, 0x0406, 0x0407, 0x0408, 0x0409, 0x040a, 0x040f};
+const Control k850Controls[] = {
+    {"Master Input Level Capture Switch", kWIndexCaptureLevel, 0x0000, DJM_OPTS(kCapLevel)},
+    {"Input 1 Capture Switch", kWIndexCapture, 0x0103, DJM_OPTS(k850Cap1)},
+    {"Input 2 Capture Switch", kWIndexCapture, 0x0200, DJM_OPTS(k850Cap2)},
+    {"Input 3 Capture Switch", kWIndexCapture, 0x0300, DJM_OPTS(k850Cap3)},
+    {"Input 4 Capture Switch", kWIndexCapture, 0x0403, DJM_OPTS(k850Cap4)},
+};
+
 // DJM-900NXS2 and DJM-750MK2 share the capture lists
 // (snd_djm_opts_900nxs2_cap* == snd_djm_opts_750mk2_cap*).
 const uint16_t kNxs2Cap1[] = {0x0100, 0x0102, 0x0103, 0x0106, 0x0107, 0x0108, 0x0109, 0x010a};
@@ -147,8 +161,6 @@ const Control kV10Controls[] = {
 //   DJM-S11 (2b73:0037): USB_DEVICE (not VENDOR_SPEC) with playback on
 //     interface 1 and capture on interface 2, a UAC2 clock (.clock = 1) and a
 //     standard mixer on interface 0 - a different driver shape, not a row here.
-//   DJM-850 (08e4:0163): not on the ticket's list; its endpoints are marked
-//     USAGE_DATA rather than implicit feedback and its LINE/CD codes differ.
 //   DJM-S7/S5/S3/S1, INTERFACE 2: no kernel entry to take values from.
 const Model kModels[] = {
     // "Pioneer DJ DJM-750MK2": 10 out EP 0x01, 12 in EP 0x82, 48 kHz only.
@@ -159,6 +171,12 @@ const Model kModels[] = {
     // pioneer_djm_set_format_quirk(subs, 0x0086).
     {0x08e4, 0x017f, "Pioneer DJM-750", 0, 1, 0x05, 0x86, 8, 8, {44100, 48000, 96000}, 3,
      0x0086, 1, DJM_CTLS(k750Controls)},
+    // "Pioneer DJ DJM-850": 8 out EP 0x05, 8 in EP 0x86, 44.1/48/96 kHz. The
+    // kernel marks its endpoints USAGE_DATA, but implicit.c's
+    // is_pioneer_implicit_fb keys on vendor-spec class + shared iface/alt, so
+    // capture clocks playback as on the 750. set_format_quirk(subs, 0x0086).
+    {0x08e4, 0x0163, "Pioneer DJM-850", 0, 1, 0x05, 0x86, 8, 8, {44100, 48000, 96000}, 3,
+     0x0086, 1, DJM_CTLS(k850Controls), true},
     // "Pioneer DJ DJM-250MK2": 8 out EP 0x01, 8 in EP 0x82, 48 kHz only. No
     // rate request.
     {0x2b73, 0x0017, "Pioneer DJM-250MK2", 0, 1, 0x01, 0x82, 8, 8, {48000, 0, 0}, 1,
@@ -276,8 +294,10 @@ int routingRequests(const Model& m, const int* inPairs, const int* outPairs, int
         push(m.controls[i].wIndex, m.controls[i].defaultValue, -1);
     }
 
-    const uint8_t phonoFirst[] = {kCapPhono, kCapLine, kCapCdLine};
-    const uint8_t lineFirst[] = {kCapLine, kCapCdLine, kCapPhono};
+    const uint8_t lineCode = m.swapLineCodes ? kCapCdLine : kCapLine;
+    const uint8_t cdCode = m.swapLineCodes ? kCapLine : kCapCdLine;
+    const uint8_t phonoFirst[] = {kCapPhono, lineCode, cdCode};
+    const uint8_t lineFirst[] = {lineCode, cdCode, kCapPhono};
     const uint8_t* prefs = lineInputs ? lineFirst : phonoFirst;
 
     for (int d = 0; d < nDecks; d++) {
@@ -475,6 +495,41 @@ int PioneerDjmDevice::control(uint8_t requestType, uint8_t request, uint16_t wVa
     return r < 0 ? -errno : r;
 }
 
+int PioneerDjmDevice::sendRouting(bool logIt) {
+    djm::Request reqs[64];
+    const int nReq = djm::routingRequests(*model_, inPairs_, outPairs_, nDecks_, lineInputs_,
+                                          reqs, 64);
+    int failed = 0;
+    for (int i = 0; i < nReq; i++) {
+        // USB_REQ_SET_FEATURE (3), USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_DEVICE.
+        const int r = control(0x40, 0x03, reqs[i].wValue, reqs[i].wIndex, nullptr, 0);
+        if (r < 0) failed++;
+        if (!logIt) continue;
+        const char* what = reqs[i].wIndex == djm::kWIndexCapture         ? "capture"
+                           : reqs[i].wIndex == djm::kWIndexPlayback      ? "playback"
+                           : reqs[i].wIndex == djm::kWIndexCaptureLevel ? "capture level"
+                                                                         : "?";
+        if (reqs[i].deck < 0) {
+            note("SET_FEATURE wIndex 0x%04x wValue 0x%04x (%s, kernel default) -> %s",
+                 reqs[i].wIndex, reqs[i].wValue, what, r < 0 ? strerror(-r) : "ok");
+        } else {
+            note("SET_FEATURE wIndex 0x%04x wValue 0x%04x (deck %d %s) -> %s", reqs[i].wIndex,
+                 reqs[i].wValue, reqs[i].deck + 1, what, r < 0 ? strerror(-r) : "ok");
+        }
+    }
+    if (logIt) note("routing: %d requests, %d failed", nReq, failed);
+    return failed;
+}
+
+// Called from the JNI thread while streaming: control transfers on EP0 only,
+// the streaming thread is untouched. Not logged (log_ is not thread-safe).
+bool PioneerDjmDevice::reroute(const int* inPairs, const int* outPairs, int nDecks,
+                               bool lineInputs) {
+    if (!model_ || fd_ < 0) return false;
+    setRouting(inPairs, outPairs, nDecks, lineInputs);
+    return sendRouting(false) == 0;
+}
+
 bool PioneerDjmDevice::open() {
     log_.clear();
     if (fd_ < 0) {
@@ -611,27 +666,7 @@ bool PioneerDjmDevice::open() {
     }
 
     // ---- routing: snd_djm_controls_update ----
-    djm::Request reqs[64];
-    const int nReq = djm::routingRequests(*model_, inPairs_, outPairs_, nDecks_, lineInputs_,
-                                          reqs, 64);
-    int failed = 0;
-    for (int i = 0; i < nReq; i++) {
-        // USB_REQ_SET_FEATURE (3), USB_DIR_OUT | USB_TYPE_VENDOR | USB_RECIP_DEVICE.
-        const int r = control(0x40, 0x03, reqs[i].wValue, reqs[i].wIndex, nullptr, 0);
-        if (r < 0) failed++;
-        const char* what = reqs[i].wIndex == djm::kWIndexCapture         ? "capture"
-                           : reqs[i].wIndex == djm::kWIndexPlayback      ? "playback"
-                           : reqs[i].wIndex == djm::kWIndexCaptureLevel ? "capture level"
-                                                                         : "?";
-        if (reqs[i].deck < 0) {
-            note("SET_FEATURE wIndex 0x%04x wValue 0x%04x (%s, kernel default) -> %s",
-                 reqs[i].wIndex, reqs[i].wValue, what, r < 0 ? strerror(-r) : "ok");
-        } else {
-            note("SET_FEATURE wIndex 0x%04x wValue 0x%04x (deck %d %s) -> %s", reqs[i].wIndex,
-                 reqs[i].wValue, reqs[i].deck + 1, what, r < 0 ? strerror(-r) : "ok");
-        }
-    }
-    note("routing: %d requests, %d failed", nReq, failed);
+    sendRouting(true);
 
     name_ = std::string(model_->name) + " (" + std::to_string(model_->inChannels) + " in / " +
             std::to_string(model_->outChannels) + " out)";

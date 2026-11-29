@@ -60,6 +60,16 @@ object NativeEngine {
         bufferFrames: Int,
         blockFrames: Int,
     ): Boolean
+    /**
+     * Re-sends the routing requests to the connected Pioneer mixer without
+     * reconnecting (T-050). False if no Pioneer is streaming or a request
+     * failed. Control transfers; call off the main thread.
+     */
+    external fun nativePioneerReroute(
+        inPairs: IntArray,
+        outPairs: IntArray,
+        lineInputs: Boolean,
+    ): Boolean
     /** Model name from the native DJM table, or "" if there is no entry. */
     external fun nativePioneerModelName(vendorId: Int, productId: Int): String
     /** Native half of the USB probe report. Blocks about a second; not on the main thread. */

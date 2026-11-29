@@ -129,6 +129,20 @@ JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartPione
     return JNI_TRUE;
 }
 
+// Re-sends mixer routing on the live Pioneer device (T-050). EP0 control
+// transfers only; the streaming thread is not involved.
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativePioneerReroute(
+    JNIEnv* env, jobject, jintArray inPairs, jintArray outPairs, jboolean lineInputs) {
+    int ins[4] = {0, 1, 2, 3}, outs[4] = {0, 1, 2, 3};
+    const int nIn = copyInts(env, inPairs, ins, 4);
+    const int nOut = copyInts(env, outPairs, outs, 4);
+    std::lock_guard<std::mutex> lk(g_lifecycle);
+    auto* djm = dynamic_cast<tt::PioneerDjmDevice*>(g_engine.device());
+    if (!djm || !djm->running()) return JNI_FALSE;
+    return djm->reroute(ins, outs, nIn < nOut ? nIn : nOut, lineInputs == JNI_TRUE) ? JNI_TRUE
+                                                                                    : JNI_FALSE;
+}
+
 // Model name from the DJM table, or "" if this driver has no entry for it.
 JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativePioneerModelName(
     JNIEnv* env, jobject, jint vendorId, jint productId) {

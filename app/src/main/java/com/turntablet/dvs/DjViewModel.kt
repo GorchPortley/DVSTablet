@@ -579,6 +579,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 return@requestPermission
             }
             activeUsbName = device.deviceName
+            settings.putInt(Settings.LAST_PIONEER_ID, (device.vendorId shl 16) or device.productId)
             viewModelScope.launch(deviceDispatcher) {
                 NativeEngine.nativeStopDevice()
                 val fd = UsbAudio.openFd(context, device)
@@ -593,6 +594,27 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Main) { refreshAudioStatus(ok) }
             }
         }
+    }
+
+    /**
+     * A USB device was attached: if it is the Pioneer DJM that was connected
+     * last time, is in the native table, and permission is already held,
+     * reconnect it. Never prompts.
+     */
+    fun autoConnectPioneer(context: Context, device: UsbDevice) {
+        val saved = settings.getInt(Settings.LAST_PIONEER_ID, -1)
+        if (saved != ((device.vendorId shl 16) or device.productId)) return
+        if (NativeEngine.nativePioneerModelName(device.vendorId, device.productId).isEmpty()) return
+        if (!UsbAudio.hasPermission(context, device)) return
+        connectPioneer(context, device)
+    }
+
+    /** Re-sends the mixer routing after a pair change; a no-op unless a Pioneer is streaming. */
+    private fun reroutePioneer() {
+        val ins = deckInputPairs.toIntArray()
+        val outs = deckOutputPairs.toIntArray()
+        val line = pioneerLineInputs
+        viewModelScope.launch(deviceDispatcher) { NativeEngine.nativePioneerReroute(ins, outs, line) }
     }
 
     /** Appends a probe report for [device] to files/usb-probe.txt. */
@@ -670,12 +692,14 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         NativeEngine.nativeSetInputPair(deck, pair)
         deckInputPairs = deckInputPairs.mapIndexed { i, v -> if (i == deck) pair else v }
         settings.putInt(Settings.inputPair(deck), pair)
+        reroutePioneer()
     }
 
     fun setOutputPair(deck: Int, pair: Int) {
         NativeEngine.nativeSetOutputPair(deck, pair)
         deckOutputPairs = deckOutputPairs.mapIndexed { i, v -> if (i == deck) pair else v }
         settings.putInt(Settings.outputPair(deck), pair)
+        reroutePioneer()
     }
 
     /** Fixes a deck that tracks backwards with the cabling as-is. */

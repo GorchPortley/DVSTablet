@@ -86,7 +86,7 @@ static void testImplicitFeedbackSizes() {
 static void testTable() {
     size_t n = 0;
     const Model* all = models(&n);
-    CHECK(n == 7);
+    CHECK(n == 8);
     for (size_t i = 0; i < n; i++) {
         const Model& m = all[i];
         CHECK(m.iface == 0 && m.altsetting == 1);
@@ -168,6 +168,19 @@ static void testRoutingFallbacks() {
     n = routingRequests(*old750, in, out, 2, true, r, 64);
     CHECK(hasRequest(r, n, kWIndexCapture, 0x0101, 0));
     CHECK(hasRequest(r, n, kWIndexCapture, 0x0200, 1));
+
+    // DJM-850: LINE is 0x01 and CD/LINE 0x00 (swapped). Phono CH1 has 0x03;
+    // CH2 has no phono so it falls back to LINE (0x01), not CD/LINE.
+    const Model* m850 = findModel(0x08e4, 0x0163);
+    CHECK(m850 && m850->epOut == 0x05 && m850->epIn == 0x86 && m850->rateRequestEp == 0x86);
+    CHECK(m850 && m850->swapLineCodes && !old750->swapLineCodes);
+    n = routingRequests(*m850, in, out, 2, false, r, 64);
+    CHECK(hasRequest(r, n, kWIndexCapture, 0x0103, 0));
+    CHECK(hasRequest(r, n, kWIndexCapture, 0x0201, 1));
+    CHECK(n == m850->nControls + 2);
+    n = routingRequests(*m850, in, out, 2, true, r, 64);
+    CHECK(hasRequest(r, n, kWIndexCapture, 0x0100, 0));  // CH1 has no 0x01: CD/LINE
+    CHECK(hasRequest(r, n, kWIndexCapture, 0x0201, 1));
 
     // A9: pair 1 is the master, so a deck on pair index 0 gets nothing and
     // pair index 1 (capture pair 2) is CH1.

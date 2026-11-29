@@ -83,8 +83,13 @@ class MainActivity : ComponentActivity() {
     private fun handleUsbAttach(intent: Intent?) {
         if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
         val device = usbDeviceExtra(intent) ?: return
+        val vm = ViewModelProvider(this)[DjViewModel::class.java]
+        if (device.vendorId == UsbAudio.VID_PIONEER_DJ || device.vendorId == UsbAudio.VID_PIONEER) {
+            vm.autoConnectPioneer(this, device)
+            return
+        }
         if (device.vendorId != UsbAudio.VID_NATIVE_INSTRUMENTS) return
-        ViewModelProvider(this)[DjViewModel::class.java].connectNativeInstruments(this, device)
+        vm.connectNativeInstruments(this, device)
     }
 
     override fun onNewIntent(intent: Intent) {
