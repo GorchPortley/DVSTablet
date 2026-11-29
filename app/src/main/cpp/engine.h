@@ -11,6 +11,8 @@
 #pragma once
 
 #include <atomic>
+#include <map>
+#include <mutex>
 #include <memory>
 #include <string>
 #include <vector>
@@ -155,12 +157,27 @@ private:
 
     // Loopback capture. The buffer is preallocated so the audio thread
     // only ever memcpys into it.
+    // Fixed capacity: 16 s of stereo at 96 kHz. Never reallocated.
+    static constexpr size_t kCaptureFloats = 96000u * 16u * 2u;
     std::vector<float> capture_;
-    size_t captureFill_ = 0;
-    int capturePair_ = -1;
+    std::atomic<size_t> captureFill_{0};
+    std::atomic<size_t> capLimit_{0};
+    std::atomic<int> capturePair_{-1};
+    std::mutex capMutex_;
     std::atomic<bool> captureReady_{false};
 
-    TimecodeLut lut_;
+    // LUTs are never freed while the Engine lives: a timecoder on the audio
+    // thread may still point at the previous one.
+    TimecodeLut* lutFor(const TimecodeDef* def);
+    std::map<const TimecodeDef*, std::unique_ptr<TimecodeLut>> luts_;
+    struct PendingTc {
+        const TimecodeDef* def;
+        TimecodeLut* lut;
+        bool phono;
+    };
+    PendingTc pendingTc_{};
+    std::atomic<bool> tcPending_{false};
+    std::mutex tcMutex_;
     std::string formatName_ = "serato_2a";
     bool phono_ = false;
 

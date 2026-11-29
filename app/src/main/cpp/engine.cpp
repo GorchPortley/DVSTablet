@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <chrono>
 #include <cstring>
+#include <mutex>
+#include <thread>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TurnTablet", __VA_ARGS__)
 
@@ -45,15 +48,40 @@ bool Engine::setTimecodeFormat(const std::string& name, bool phono) {
     const TimecodeDef* def = findTimecodeDef(name);
     if (!def) return false;
 
-    lut_.build(def);
-    formatName_ = name;
-    phono_ = phono;
-
-    for (int i = 0; i < kMaxDecks; i++) {
-        timecoders_[i].init(def, &lut_, sampleRate_, phono);
+    // Serialise setters among themselves (never taken on the audio thread).
+    std::lock_guard<std::mutex> lk(tcMutex_);
+    TimecodeLut* lut = lutFor(def);
+    if (device_) {
+        // Streaming: the audio thread owns the timecoders. Wait (here, not
+        // there) for any earlier hand-off to be consumed before reusing the slot.
+        for (int i = 0; i < 200 && tcPending_.load(std::memory_order_acquire); i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (tcPending_.load(std::memory_order_acquire)) return false;
+        formatName_ = name;
+        phono_ = phono;
+        pendingTc_ = {def, lut, phono};
+        tcPending_.store(true, std::memory_order_release);
+    } else {
+        formatName_ = name;
+        phono_ = phono;
+        tcPending_.store(false, std::memory_order_relaxed);
+        for (int i = 0; i < kMaxDecks; i++) {
+            timecoders_[i].init(def, lut, sampleRate_, phono);
+        }
     }
     LOGI("timecode format: %s (phono=%d)", def->desc, phono ? 1 : 0);
     return true;
+}
+
+TimecodeLut* Engine::lutFor(const TimecodeDef* def) {
+    auto it = luts_.find(def);
+    if (it != luts_.end()) return it->second.get();
+    auto lut = std::make_unique<TimecodeLut>();
+    lut->build(def);
+    TimecodeLut* raw = lut.get();
+    luts_[def] = std::move(lut);
+    return raw;
 }
 
 bool Engine::startDevice(std::unique_ptr<AudioDevice> dev) {
@@ -132,6 +160,14 @@ void Engine::unloadTrack(int deck) {
 
 void Engine::process(const float* in, unsigned inChannels, float* out, unsigned outChannels,
                      unsigned frames) {
+    // Timecode format / phono change handed over by setTimecodeFormat: the
+    // timecoders are only re-initialised here while streaming.
+    if (tcPending_.load(std::memory_order_acquire)) {
+        const PendingTc p = pendingTc_;
+        for (int i = 0; i < kMaxDecks; i++) timecoders_[i].init(p.def, p.lut, sampleRate_, p.phono);
+        tcPending_.store(false, std::memory_order_release);
+    }
+
     std::memset(out, 0, sizeof(float) * frames * outChannels);
 
     if (frames * 2 > deckIn_.size()) return;  // should never happen
@@ -140,14 +176,20 @@ void Engine::process(const float* in, unsigned inChannels, float* out, unsigned 
     const unsigned outPairs = outChannels / 2;
 
     // Loopback capture, taken raw off the input before any processing.
-    if (in && capturePair_ >= 0 && !captureReady_.load(std::memory_order_relaxed)) {
-        const unsigned pair = static_cast<unsigned>(capturePair_);
+    // capture_ is allocated once (startCapture) and never resized, so the
+    // pair load (acquire) is all the ordering this path needs.
+    const int capPair = capturePair_.load(std::memory_order_acquire);
+    if (in && capPair >= 0 && !captureReady_.load(std::memory_order_relaxed)) {
+        const unsigned pair = static_cast<unsigned>(capPair);
         if (pair < inPairs) {
-            for (unsigned f = 0; f < frames && captureFill_ + 2 <= capture_.size(); f++) {
-                capture_[captureFill_++] = in[f * inChannels + pair * 2];
-                capture_[captureFill_++] = in[f * inChannels + pair * 2 + 1];
+            size_t fill = captureFill_.load(std::memory_order_relaxed);
+            for (unsigned f = 0; f < frames && fill + 2 <= kCaptureFloats; f++) {
+                capture_[fill++] = in[f * inChannels + pair * 2];
+                capture_[fill++] = in[f * inChannels + pair * 2 + 1];
             }
-            if (captureFill_ + 2 > capture_.size()) {
+            captureFill_.store(fill, std::memory_order_relaxed);
+            if (fill + 2 > capLimit_.load(std::memory_order_relaxed) ||
+                fill + 2 > kCaptureFloats) {
                 captureReady_.store(true, std::memory_order_release);
             }
         }
@@ -263,26 +305,30 @@ void Engine::processMixed(const float* in, unsigned inChannels, float* out, unsi
 }
 
 void Engine::startCapture(int pair, double seconds) {
+    std::lock_guard<std::mutex> lk(capMutex_);
+    // Allocated once at the largest size and never resized: the audio
+    // thread may be inside its copy loop at any moment.
+    if (capture_.empty()) capture_.assign(kCaptureFloats, 0.0f);
+    capturePair_.store(-1, std::memory_order_release);
+    size_t frames = static_cast<size_t>(seconds * sampleRate_);
+    if (frames * 2 > kCaptureFloats) frames = kCaptureFloats / 2;
+    capLimit_.store(frames * 2, std::memory_order_relaxed);
+    captureFill_.store(0, std::memory_order_relaxed);
     captureReady_.store(false);
-    capturePair_ = -1;
-    const size_t frames = static_cast<size_t>(seconds * sampleRate_);
-    capture_.assign(frames * 2, 0.0f);
-    captureFill_ = 0;
-    // Set the pair last: the audio thread checks it to decide whether to
-    // record, so the buffer must already be sized.
-    capturePair_ = pair;
+    capturePair_.store(pair, std::memory_order_release);
     LOGI("capture: pair %d, %zu frames", pair, frames);
 }
 
 bool Engine::writeCapture(const std::string& path) {
-    if (captureFill_ == 0) return false;
+    const size_t fillN = captureFill_.load(std::memory_order_relaxed);
+    if (fillN == 0) return false;
     FILE* fp = fopen(path.c_str(), "wb");
     if (!fp) return false;
-    const size_t n = fwrite(capture_.data(), sizeof(float), captureFill_, fp);
+    const size_t n = fwrite(capture_.data(), sizeof(float), fillN, fp);
     fclose(fp);
     LOGI("capture: wrote %zu floats to %s", n, path.c_str());
-    capturePair_ = -1;
-    return n == captureFill_;
+    capturePair_.store(-1, std::memory_order_release);
+    return n == fillN;
 }
 
 }  // namespace tt
