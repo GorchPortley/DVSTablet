@@ -384,19 +384,25 @@ private fun CueButton(
             .pointerInputCue(index, { tap(it) }, { long(it) }),
         contentAlignment = Alignment.Center,
     ) {
+        // Single lines only: on the tablet's narrow pads a wrapped line was
+        // pushed out of the 42 dp box and the cue time went missing.
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(
                 "${index + 1}",
                 color = if (set) accent else Palette.TextDim,
-                fontSize = 13.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
             )
             if (set) {
                 Text(
                     formatTime(position),
                     color = Palette.TextDim,
-                    fontSize = 9.sp,
+                    fontSize = 8.sp,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             } else {
                 // Setting a cue is a long press, and nothing said so - the
@@ -404,7 +410,9 @@ private fun CueButton(
                 Text(
                     "hold to set",
                     color = Palette.TextDim.copy(alpha = 0.7f),
-                    fontSize = 8.sp,
+                    fontSize = 7.sp,
+                    maxLines = 1,
+                    softWrap = false,
                 )
             }
         }

@@ -310,7 +310,7 @@ fun LibraryPane(
             Text("KEY", Modifier.width(44.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("BPM", Modifier.width(52.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("TIME", Modifier.width(52.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.width(96.dp))
+            Spacer(Modifier.width(96.dp + ALPHA_STRIP_GUTTER))
         }
 
         if (tracks.isEmpty()) {
@@ -1265,5 +1265,12 @@ private fun TrackRow(
                 }
             }
         }
+        // Room for the A-Z strip, which sits over the right edge of the list.
+        // Reserved even when the strip is hidden so the columns do not jump
+        // when the sort changes.
+        Spacer(Modifier.width(ALPHA_STRIP_GUTTER))
     }
 }
+
+/** Width kept clear at the right of each row for the A-Z strip (26 dp + a gap). */
+private val ALPHA_STRIP_GUTTER = 30.dp
