@@ -160,9 +160,27 @@ class ViewModelControls(private val vm: DjViewModel) : DeckControls {
         }
     }
 
-    // Inert until T-041's mixer functions exist in the ViewModel: the binding is
-    // parsed, matched and shown in the readout, and then dropped here.
-    override fun mixer(action: String, deck: Int, fraction: Double) {}
+    // T-041's internal mixer. Knobs arrive as 0..1 with the detent at 0.5,
+    // so trim and master are mapped to put 0 dB in the middle.
+    override fun mixer(action: String, deck: Int, fraction: Double) {
+        val f = fraction.toFloat().coerceIn(0f, 1f)
+        when (action) {
+            Act.CROSSFADER -> vm.mixerCrossfader(f)
+            Act.MASTER -> vm.mixerMasterDb(if (f < 0.5f) -24f + 48f * f else 12f * (f - 0.5f))
+            else -> {
+                if (!ok(deck)) return
+                when (action) {
+                    Act.VOLUME -> vm.mixerFader(deck, f)
+                    Act.TRIM -> vm.mixerTrimDb(deck, -12f + 24f * f)
+                    Act.EQ_LOW -> vm.mixerEq(deck, 0, f)
+                    Act.EQ_MID -> vm.mixerEq(deck, 1, f)
+                    Act.EQ_HI -> vm.mixerEq(deck, 2, f)
+                    // Momentary button: toggle on press, ignore the release.
+                    Act.CHANNEL_CUE -> if (f > 0.5f) vm.mixerToggleCue(deck)
+                }
+            }
+        }
+    }
 
     private companion object {
         const val SCRUB_SECONDS_PER_TICK = 0.01
