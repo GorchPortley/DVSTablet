@@ -1287,8 +1287,11 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- deck control ---------------------------------------------------
 
+    private val deckLoadJobs = arrayOfNulls<Job>(NUM_DECKS)
+
     fun loadToDeck(deckIndex: Int, t: TrackEntry) {
-        viewModelScope.launch(Dispatchers.IO) {
+        deckLoadJobs.getOrNull(deckIndex)?.cancel()
+        val job = viewModelScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
                 updateDeck(deckIndex) { it.copy(loading = true, loadProgress = 0f, track = t) }
             }
@@ -1321,6 +1324,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             val pcm = cache.pcmFile(entry.key)
+            ensureActive() // a superseded load must never reach the engine
             val ok = NativeEngine.nativeLoadTrack(deckIndex, pcm.absolutePath, entry.rate)
             if (ok) {
                 NativeEngine.nativeSetBeatGrid(deckIndex, entry.bpm, entry.firstBeat)
@@ -1347,6 +1351,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
         }
+        if (deckIndex in deckLoadJobs.indices) deckLoadJobs[deckIndex] = job
     }
 
     fun unload(deckIndex: Int) {

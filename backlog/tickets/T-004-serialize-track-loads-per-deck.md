@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P0 | S | sonnet | medium | no | T-001 |
+| DONE | P0 | S | sonnet | medium | no | T-001 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/cpp/jni_bridge.cpp`, `app/src/main/cpp/player.cpp`, `app/src/main/cpp/player.h`.
 
@@ -36,9 +36,14 @@
 - Add a "deck is playing" lock-out (separate UX decision — see INBOX).
 
 ## Acceptance
-- [ ] `snapshot()` no longer dereferences `track_`.
-- [ ] Rapid LOAD A, LOAD B on one deck always ends with B loaded.
-- [ ] Standard build passes.
+- [x] `snapshot()` no longer dereferences `track_`.
+- [x] Rapid LOAD A, LOAD B on one deck always ends with B loaded.
+- [x] Standard build passes.
 
 ## Verify
 - `grep -n "track_->" app/src/main/cpp/player.cpp` — none inside `snapshot`.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Files changed: DjViewModel.kt, jni_bridge.cpp, player.cpp, player.h
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none (NUM_DECKS used as deck count)
