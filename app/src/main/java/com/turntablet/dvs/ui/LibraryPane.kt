@@ -1,6 +1,17 @@
 package com.turntablet.dvs.ui
 
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.window.Popup
+import java.text.Normalizer
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.getValue
@@ -314,7 +325,16 @@ fun LibraryPane(
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            val trackListState = rememberLazyListState()
+            val jumpOn = sortBy == "artist" || sortBy == "title"
+            val trackLetters = remember(tracks, sortBy) {
+                if (!jumpOn) emptyMap()
+                else firstIndexByLetter(tracks.size) { i ->
+                    if (sortBy == "title") tracks[i].title else tracks[i].artist
+                }
+            }
+            Box(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = trackListState) {
                 items(tracks, key = { it.id }) { t ->
                     TrackRow(
                         track = t,
@@ -328,6 +348,8 @@ fun LibraryPane(
                         onLoad = { deck -> onLoad(deck, t) },
                     )
                 }
+            }
+            if (jumpOn) AlphaJumpStrip(trackLetters, trackListState, Modifier.align(Alignment.CenterEnd))
             }
         }
     }
@@ -441,7 +463,10 @@ private fun GroupList(
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        val groupListState = rememberLazyListState()
+        val groupLetters = remember(groups) { firstIndexByLetter(groups.size) { i -> groups[i].name } }
+        Box(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = groupListState) {
             // Names repeat across playlists and collections; the index keeps keys unique.
             items(groups.size, key = { i -> "$i/${groups[i].id}/${groups[i].name}" }) { i ->
                 val g = groups[i]
@@ -469,6 +494,99 @@ private fun GroupList(
                         fontFamily = FontFamily.Monospace,
                     )
                 }
+            }
+        }
+        AlphaJumpStrip(groupLetters, groupListState, Modifier.align(Alignment.CenterEnd))
+        }
+    }
+}
+
+private val jumpLetters: List<Char> = listOf('#') + ('A'..'Z').toList()
+private val jumpExtra = mapOf('Æ' to 'A', 'Ø' to 'O', 'Ł' to 'L', 'Đ' to 'D', 'ß' to 'S', 'Œ' to 'O')
+
+/** Strip letter for a list key: case/accent folded, leading "The " ignored, everything else '#'. */
+private fun jumpLetter(raw: String): Char {
+    var s = raw.trim()
+    if (s.length > 4 && s.startsWith("the ", ignoreCase = true)) s = s.substring(4).trimStart()
+    val c = s.firstOrNull() ?: return '#'
+    jumpExtra[c.uppercaseChar()]?.let { return it }
+    val base = Normalizer.normalize(c.toString(), Normalizer.Form.NFD)
+        .firstOrNull { Character.getType(it) != Character.NON_SPACING_MARK.toInt() } ?: return '#'
+    val u = base.uppercaseChar()
+    return if (u in 'A'..'Z') u else '#'
+}
+
+/** Letter -> index of the first row with that letter. */
+private fun firstIndexByLetter(n: Int, key: (Int) -> String): Map<Char, Int> {
+    val m = HashMap<Char, Int>()
+    for (i in 0 until n) m.getOrPut(jumpLetter(key(i))) { i }
+    return m
+}
+
+/**
+ * A-Z strip down the right edge of a list. Tap or drag to jump the list to the
+ * first row under that letter (or the next letter that has rows).
+ */
+@Composable
+private fun AlphaJumpStrip(
+    firstIndex: Map<Char, Int>,
+    listState: LazyListState,
+    modifier: Modifier = Modifier,
+) {
+    val scope = rememberCoroutineScope()
+    val letters by rememberUpdatedState(firstIndex)
+    var touched by remember { mutableStateOf<Char?>(null) }
+    BoxWithConstraints(modifier.fillMaxHeight().width(26.dp)) {
+        val fontSp = (maxHeight.value / jumpLetters.size * 0.7f).coerceIn(5f, 12f)
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(Palette.Background.copy(alpha = 0.55f))
+                .pointerInput(Unit) {
+                    fun jump(y: Float) {
+                        val n = jumpLetters.size
+                        val i = (y / size.height * n).toInt().coerceIn(0, n - 1)
+                        touched = jumpLetters[i]
+                        val target = (i until n).firstNotNullOfOrNull { letters[jumpLetters[it]] } ?: return
+                        scope.launch { listState.scrollToItem(target) }
+                    }
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        down.consume()
+                        jump(down.position.y)
+                        do {
+                            val ev = awaitPointerEvent()
+                            ev.changes.firstOrNull()?.let { jump(it.position.y); it.consume() }
+                        } while (ev.changes.any { it.pressed })
+                        touched = null
+                    }
+                },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            jumpLetters.forEach { ch ->
+                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    Text(
+                        ch.toString(),
+                        color = if (touched == ch) Palette.Accent
+                        else if (ch in firstIndex) Palette.Text else Palette.TextDim.copy(alpha = 0.35f),
+                        fontSize = fontSp.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+        }
+    }
+    touched?.let { ch ->
+        Popup(alignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(84.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Palette.PanelHigh)
+                    .border(2.dp, Palette.Accent, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(ch.toString(), color = Palette.Accent, fontSize = 48.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

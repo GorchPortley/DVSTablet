@@ -91,7 +91,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 45 | [T-037](tickets/T-037-alphabet-jump-bar.md) | A-Z jump bar for long lists | P2 | S | sonnet | tab | — | TODO |
+| 45 | [T-037](tickets/T-037-alphabet-jump-bar.md) | A-Z jump bar for long lists | P2 | S | sonnet | tab | — | NEEDS-HW-TEST |
 
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
