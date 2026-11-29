@@ -176,14 +176,20 @@ void Engine::process(const float* in, unsigned inChannels, float* out, unsigned 
     const unsigned outPairs = outChannels / 2;
 
     // Loopback capture, taken raw off the input before any processing.
-    if (in && capturePair_ >= 0 && !captureReady_.load(std::memory_order_relaxed)) {
-        const unsigned pair = static_cast<unsigned>(capturePair_);
+    // capture_ is allocated once (startCapture) and never resized, so the
+    // pair load (acquire) is all the ordering this path needs.
+    const int capPair = capturePair_.load(std::memory_order_acquire);
+    if (in && capPair >= 0 && !captureReady_.load(std::memory_order_relaxed)) {
+        const unsigned pair = static_cast<unsigned>(capPair);
         if (pair < inPairs) {
-            for (unsigned f = 0; f < frames && captureFill_ + 2 <= capture_.size(); f++) {
-                capture_[captureFill_++] = in[f * inChannels + pair * 2];
-                capture_[captureFill_++] = in[f * inChannels + pair * 2 + 1];
+            size_t fill = captureFill_.load(std::memory_order_relaxed);
+            for (unsigned f = 0; f < frames && fill + 2 <= kCaptureFloats; f++) {
+                capture_[fill++] = in[f * inChannels + pair * 2];
+                capture_[fill++] = in[f * inChannels + pair * 2 + 1];
             }
-            if (captureFill_ + 2 > capture_.size()) {
+            captureFill_.store(fill, std::memory_order_relaxed);
+            if (fill + 2 > capLimit_.load(std::memory_order_relaxed) ||
+                fill + 2 > kCaptureFloats) {
                 captureReady_.store(true, std::memory_order_release);
             }
         }
@@ -299,26 +305,30 @@ void Engine::processMixed(const float* in, unsigned inChannels, float* out, unsi
 }
 
 void Engine::startCapture(int pair, double seconds) {
+    std::lock_guard<std::mutex> lk(capMutex_);
+    // Allocated once at the largest size and never resized: the audio
+    // thread may be inside its copy loop at any moment.
+    if (capture_.empty()) capture_.assign(kCaptureFloats, 0.0f);
+    capturePair_.store(-1, std::memory_order_release);
+    size_t frames = static_cast<size_t>(seconds * sampleRate_);
+    if (frames * 2 > kCaptureFloats) frames = kCaptureFloats / 2;
+    capLimit_.store(frames * 2, std::memory_order_relaxed);
+    captureFill_.store(0, std::memory_order_relaxed);
     captureReady_.store(false);
-    capturePair_ = -1;
-    const size_t frames = static_cast<size_t>(seconds * sampleRate_);
-    capture_.assign(frames * 2, 0.0f);
-    captureFill_ = 0;
-    // Set the pair last: the audio thread checks it to decide whether to
-    // record, so the buffer must already be sized.
-    capturePair_ = pair;
+    capturePair_.store(pair, std::memory_order_release);
     LOGI("capture: pair %d, %zu frames", pair, frames);
 }
 
 bool Engine::writeCapture(const std::string& path) {
-    if (captureFill_ == 0) return false;
+    const size_t fillN = captureFill_.load(std::memory_order_relaxed);
+    if (fillN == 0) return false;
     FILE* fp = fopen(path.c_str(), "wb");
     if (!fp) return false;
-    const size_t n = fwrite(capture_.data(), sizeof(float), captureFill_, fp);
+    const size_t n = fwrite(capture_.data(), sizeof(float), fillN, fp);
     fclose(fp);
     LOGI("capture: wrote %zu floats to %s", n, path.c_str());
-    capturePair_ = -1;
-    return n == captureFill_;
+    capturePair_.store(-1, std::memory_order_release);
+    return n == fillN;
 }
 
 }  // namespace tt
