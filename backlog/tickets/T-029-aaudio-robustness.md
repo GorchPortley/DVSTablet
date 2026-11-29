@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P3 | S | sonnet | low | no | T-017 |
+| DONE | P3 | S | sonnet | low | no | T-017 |
 
 **Files you may touch:** `app/src/main/cpp/aaudio_device.cpp`, `app/src/main/cpp/aaudio_device.h`.
 
@@ -23,5 +23,10 @@ Only matters on the fallback "Android audio" path (built-in or class-compliant i
    if a request is still larger, output silence for that callback instead of allocating.
 
 ## Acceptance
-- [ ] No allocation in `onOutput`.
-- [ ] Standard build passes.
+- [x] No allocation in `onOutput`.
+- [x] Standard build passes.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Files changed: aaudio_device.cpp, aaudio_device.h
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none

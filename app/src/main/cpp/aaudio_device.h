@@ -27,7 +27,7 @@ public:
 
     bool start(AudioCallback* cb) override;
     void stop() override;
-    bool running() const override { return running_.load(); }
+    bool running() const override { return running_.load() && !disconnected_.load(); }
 
     unsigned sampleRate() const override { return sampleRate_; }
     unsigned inputChannels() const override { return inputDeviceId_ >= 0 ? 2u : 0u; }
@@ -41,6 +41,8 @@ public:
 
 private:
     static aaudio_data_callback_result_t outputCallback(AAudioStream*, void*, void*, int32_t);
+    // Route change / unplug: only flags the loss; the stream is never touched here.
+    static void errorCallback(AAudioStream*, void* userData, aaudio_result_t);
     static aaudio_data_callback_result_t inputCallback(AAudioStream*, void*, void*, int32_t);
 
     aaudio_data_callback_result_t onOutput(float* audio, int32_t frames);
@@ -58,6 +60,7 @@ private:
 
     AudioCallback* cb_ = nullptr;
     std::atomic<bool> running_{false};
+    std::atomic<bool> disconnected_{false};
 
     // Single-producer single-consumer float ring for captured audio.
     std::vector<float> ring_;

@@ -37,6 +37,7 @@ bool AAudioDevice::openOutput() {
     AAudioStreamBuilder_setUsage(b, AAUDIO_USAGE_MEDIA);
     if (outputDeviceId_ > 0) AAudioStreamBuilder_setDeviceId(b, outputDeviceId_);
     AAudioStreamBuilder_setDataCallback(b, outputCallback, this);
+    AAudioStreamBuilder_setErrorCallback(b, errorCallback, this);
 
     aaudio_result_t r = AAudioStreamBuilder_openStream(b, &out_);
     if (r != AAUDIO_OK) {
@@ -77,6 +78,7 @@ bool AAudioDevice::openInput() {
     AAudioStreamBuilder_setInputPreset(b, AAUDIO_INPUT_PRESET_UNPROCESSED);
     if (inputDeviceId_ > 0) AAudioStreamBuilder_setDeviceId(b, inputDeviceId_);
     AAudioStreamBuilder_setDataCallback(b, inputCallback, this);
+    AAudioStreamBuilder_setErrorCallback(b, errorCallback, this);
 
     const aaudio_result_t r = AAudioStreamBuilder_openStream(b, &in_);
     AAudioStreamBuilder_delete(b);
@@ -92,8 +94,11 @@ bool AAudioDevice::start(AudioCallback* cb) {
     if (running_.load()) return true;
     cb_ = cb;
     error_.clear();
+    disconnected_.store(false);
 
     if (!openOutput()) return false;
+    // Size the staging buffer here so onOutput never allocates.
+    scratch_.assign(static_cast<size_t>(AAudioStream_getBufferCapacityInFrames(out_)) * 2, 0.0f);
     if (!openInput()) {
         // Carry on without capture rather than failing outright; the user
         // still gets internal-mode playback and a clear error message.
@@ -166,6 +171,10 @@ aaudio_data_callback_result_t AAudioDevice::onInput(const float* audio, int32_t 
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
+void AAudioDevice::errorCallback(AAudioStream*, void* userData, aaudio_result_t) {
+    static_cast<AAudioDevice*>(userData)->disconnected_.store(true);
+}
+
 aaudio_data_callback_result_t AAudioDevice::outputCallback(AAudioStream*, void* userData,
                                                             void* audioData, int32_t frames) {
     return static_cast<AAudioDevice*>(userData)->onOutput(static_cast<float*>(audioData), frames);
@@ -178,7 +187,10 @@ aaudio_data_callback_result_t AAudioDevice::onOutput(float* audio, int32_t frame
     }
 
     const size_t need = static_cast<size_t>(frames) * 2;
-    if (scratch_.size() < need) scratch_.assign(need, 0.0f);
+    if (scratch_.size() < need) {  // larger than the stream's capacity: never allocate here
+        std::memset(audio, 0, sizeof(float) * need);
+        return AAUDIO_CALLBACK_RESULT_CONTINUE;
+    }
 
     const float* inPtr = nullptr;
     if (in_) {
