@@ -187,6 +187,23 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
         }
     }
 
+    // rekordbox USB export (T-036): the crate in view when EXPORT USB was tapped.
+    var exportCrate by remember { mutableStateOf<com.turntablet.dvs.data.Crate?>(null) }
+    val exportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        val crate = exportCrate
+        if (uri != null && crate != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            vm.exportRekordbox(context, uri, crate)
+        }
+    }
+
     val recordAudioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -380,6 +397,15 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 offlineKeys = vm.offlineKeys,
                 offlineBusy = vm.offlineBusy,
                 onKeepOffline = vm::keepOffline,
+                exportBusy = vm.exportBusy,
+                onExportUsb = {
+                    if (vm.exportBusy) {
+                        vm.stopExport()
+                    } else {
+                        exportCrate = vm.activeCrate
+                        exportPicker.launch(null)
+                    }
+                },
                 trackListState = trackListState,
                 groupListState = groupListState,
                 onNudgeGrid = vm::nudgeGrid,

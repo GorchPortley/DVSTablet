@@ -2031,6 +2031,97 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- rekordbox USB export (T-036) ---------------------------------------
+
+    var exportBusy by mutableStateOf(false)
+    private var exportJob: Job? = null
+
+    /** Stops a running stick export. No database is written, so the stick stays unexported. */
+    fun stopExport() {
+        exportJob?.cancel()
+    }
+
+    /**
+     * Writes [crate] (a crate, Plex playlist or collection) to the rekordbox
+     * stick at [treeUri] as one playlist. Plex tracks not yet on the tablet
+     * are fetched first, as KEEP OFFLINE does.
+     */
+    fun exportRekordbox(context: Context, treeUri: Uri, crate: Crate) {
+        if (exportJob?.isActive == true) return
+        exportBusy = true
+        exportJob = viewModelScope.launch(Dispatchers.IO + jobFailed("USB export")) {
+            try {
+                if (com.turntablet.dvs.data.RekordboxExport.hasExport(context, treeUri)) {
+                    withContext(Dispatchers.Main) {
+                        scanStatus = "Export: stick already has a rekordbox library - use an empty stick"
+                    }
+                    return@launch
+                }
+                val tracks = library.crateTracks(crate.id)
+                val items = ArrayList<com.turntablet.dvs.data.RekordboxExport.Item>()
+                val notFetched = ArrayList<String>()
+                // Cues and waveform travel to the ANLZ files; the waveform is
+                // loaded only when its track is written.
+                fun item(t: TrackEntry, source: Uri) = com.turntablet.dvs.data.RekordboxExport.Item(
+                    t, source, library.cues(t.id),
+                ) { Waveform.load(cache.waveformFile(t.key)) }
+                for ((i, t) in tracks.withIndex()) {
+                    if (!isActive) break
+                    if (!t.isPlex) {
+                        items.add(item(t, Uri.parse(t.uri)))
+                        continue
+                    }
+                    val dest = plexStore.file(t)
+                    if (!dest.exists() || dest.length() == 0L) {
+                        withContext(Dispatchers.Main) {
+                            scanStatus = "Export: fetching ${i + 1}/${tracks.size}: ${t.title}  (tap STOP EXPORT to cancel)"
+                        }
+                        if (!plexFetch(t, dest, { !isActive })) {
+                            notFetched.add("${t.title} (fetch failed)")
+                            continue
+                        }
+                    }
+                    items.add(item(t, Uri.fromFile(dest)))
+                }
+                val r = if (!isActive) {
+                    com.turntablet.dvs.data.RekordboxExport.Result(cancelled = true)
+                } else {
+                    com.turntablet.dvs.data.RekordboxExport.export(
+                        context, treeUri, crate.name, items, isCancelled = { !isActive },
+                    ) { done, total, name ->
+                        viewModelScope.launch(Dispatchers.Main) {
+                            scanStatus = "Export ${done + 1}/$total: $name  (tap STOP EXPORT to cancel)"
+                        }
+                    }
+                }
+                val skipped = notFetched + r.skipped
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    scanStatus = when {
+                        r.cancelled -> "Export stopped - no database written; export again to resume"
+                        r.error != null -> "Export: ${r.error}" +
+                            (if (skipped.isNotEmpty()) " (${skipped.joinToString(", ").take(100)})" else "")
+                        else -> buildString {
+                            append("Exported ${r.tracks} tracks, ${r.playlists} playlist")
+                            if (skipped.isNotEmpty()) {
+                                append(" · ${skipped.size} skipped: ${skipped.joinToString(", ").take(100)}")
+                            }
+                            if (r.flac > 0) append(" · ${r.flac} FLAC (older players refuse FLAC)")
+                            if (r.noGrid > 0) append(" · ${r.noGrid} without a grid (not analysed)")
+                        }
+                    }
+                }
+            } finally {
+                refreshOffline()
+                withContext(kotlinx.coroutines.NonCancellable + Dispatchers.Main) {
+                    exportBusy = false
+                    if (scanStatus.startsWith("Export ") && exportJob?.isCancelled == true) {
+                        scanStatus = "Export stopped - no database written; export again to resume"
+                    }
+                }
+            }
+        }
+    }
+
     /** Frees every file kept offline. The library and its analysis are untouched. */
     fun clearOffline() {
         offlineJob?.cancel()

@@ -119,6 +119,9 @@ fun LibraryPane(
     offlineKeys: Set<String>,
     offlineBusy: Boolean,
     onKeepOffline: (List<TrackEntry>) -> Unit,
+    /** rekordbox USB export of the crate in view (T-036); tapping while busy stops it. */
+    exportBusy: Boolean = false,
+    onExportUsb: () -> Unit = {},
     trackListState: LazyListState,
     groupListState: LazyListState,
     modifier: Modifier = Modifier,
@@ -211,6 +214,14 @@ fun LibraryPane(
                     if (confirmOffline) onKeepOffline(tracks)
                     confirmOffline = !confirmOffline
                 }
+                Spacer(Modifier.width(4.dp))
+            }
+            // rekordbox USB export: only for a crate, Plex playlist or collection.
+            if (exportBusy) {
+                ToolbarButton("STOP EXPORT", onExportUsb)
+                Spacer(Modifier.width(4.dp))
+            } else if (activeCrate != null && !showingGroups && tracks.isNotEmpty()) {
+                ToolbarButton("EXPORT USB", onExportUsb)
                 Spacer(Modifier.width(4.dp))
             }
             ToolbarButton("PURGE MISSING", onPurge)

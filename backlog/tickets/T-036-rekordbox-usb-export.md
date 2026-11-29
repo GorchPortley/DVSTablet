@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | L | opus | high | yes (a CDJ/XDJ, or rekordbox desktop as a first check) | — |
+| NEEDS-HW-TEST | P2 | L | opus | high | yes (a CDJ/XDJ, or rekordbox desktop as a first check) | — |
 
 **Files you may touch:** new `app/src/main/java/com/turntablet/dvs/data/RekordboxExport.kt`,
 new `app/src/main/java/com/turntablet/dvs/data/RekordboxPdbWriter.kt`,
@@ -93,12 +93,12 @@ no laptop and no rekordbox.
 - Bump the version (delivery is `/ship` or `tools/cloud-build.sh`).
 
 ## Acceptance
-- [ ] Round-trip JVM tests: a library written by the writer reads back through
+- [x] Round-trip JVM tests: a library written by the writer reads back through
       `RekordboxPdb` / `RekordboxAnlz` with the same tracks (title, artist,
       album, BPM, key, duration, path), playlists in order, beat grid and (stage 2) cues.
-- [ ] `tools/measure/pdbcheck.py` parses the written `export.pdb` without errors.
+- [x] `tools/measure/pdbcheck.py` parses the written `export.pdb` without errors.
 - [ ] Re-importing the exported stick with `+ REKORDBOX USB` reproduces the crate.
-- [ ] Standard build passes; `tools/test.ps1` (or `./gradlew :app:testDebugUnitTest`) passes.
+- [x] Standard build passes; `tools/test.ps1` (or `./gradlew :app:testDebugUnitTest`) passes.
 
 ## Hardware test (Adrian)
 1. Export a small crate (5 tracks, one MP3, one FLAC, one with cues) to an empty FAT32 stick.
@@ -106,3 +106,22 @@ no laptop and no rekordbox.
 3. Plug it into a CDJ/XDJ: browse by playlist, load each track; it plays from the start, BPM shows, the beat grid lines up with the kick.
 4. (Stage 2) Hot cues A-H are where they were set on the tablet; the waveform shows on the player.
 5. Note the player model and firmware in this ticket with the result.
+
+## Implementation notes (2026-11-29, Opus 5.5)
+- Stages in: **stage 1 and stage 2** (tracks, playlist, PQTZ grid; PCOB/PCO2 hot cues A-H;
+  PWAV, PWV2, PWV3, PWV5). Not written: PVBR, PWV4, PSSI, exportExt.pdb.
+- Files changed: new `data/RekordboxPdbWriter.kt`, `data/RekordboxAnlzWriter.kt`,
+  `data/RekordboxExport.kt`, tests `RekordboxWriterTest.kt`, `RekordboxExportTest.kt`;
+  `DjViewModel.kt` (export job block), `ui/LibraryPane.kt` (EXPORT USB / STOP EXPORT),
+  `MainActivity.kt` (folder picker with a write grant), `README.md` ("Exporting to a stick").
+- Build: BUILD SUCCESSFUL; `:app:testDebugUnitTest` all green.
+- pdbcheck.py parses a written 700-track export.pdb (20 tables, multi-page) without errors;
+  its PCP2 comment offset is stale (INBOX).
+- Format sources: djl-analysis exports/anlz pages, crate-digger `.ksy`, kimtore/rex (undecoded
+  track/page constants, index-page layout, colour and column rows), rekordcrate `anlz.rs`.
+  The ksy comments say PQTZ 0x80000 and PWAV/PCPT 0x10000; djl-analysis and rekordcrate say
+  0x00800000 and 0x00100000 - went with the latter two.
+- Deviations from the ticket: the export source is the open crate / Plex playlist / Plex
+  collection, one playlist per export. A cancelled export writes no database; audio already
+  copied in full is reused by the next export. Re-import with `+ REKORDBOX USB` not run (no
+  tablet or stick here), so that box stays open.

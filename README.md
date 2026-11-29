@@ -540,6 +540,47 @@ round-trip test that builds PCOB and PCO2 sections from the specification
 and reads them back (`tools/measure/cuetest.py`). It has not yet been run
 against a real stick with cues on it.
 
+### Exporting to a stick
+
+`EXPORT USB` (shown while a crate, Plex playlist or Plex collection is open)
+writes that list to an **empty** FAT32/exFAT stick as a rekordbox library,
+so a club's CDJs can play it with no laptop. Pick the stick's root in the
+folder picker. A stick that already holds `PIONEER/rekordbox/export.pdb` is
+refused rather than merged into.
+
+What lands on the stick:
+
+* audio under `/Contents/<Artist>/<Album>/<file>` - FAT-illegal characters
+  become `_`, trailing dots and spaces go, paths stay under 240 characters;
+* one `/PIONEER/USBANLZ/P<3 hex>/<8 hex>/ANLZ0000.DAT` per track, holding the
+  file path (PPTH), a beat grid (PQTZ) built from our BPM and "1" over the
+  whole track, the preview waveforms (PWAV, PWV2) and our cue slots 1-8 as
+  hot cues A-H (PCOB);
+* an `ANLZ0000.EXT` beside it with the detail waveform (PWV3 mono, PWV5
+  colour: bass red, mids green, treble blue, from our three-band analysis)
+  and the nexus-2 cue list with the cue labels as comments (PCO2);
+* `/PIONEER/rekordbox/export.pdb` with the tracks, artists, albums, genres,
+  keys, labels, the colour and column tables a fresh rekordbox export has,
+  and one playlist named after the crate, in crate order. All twenty table
+  types are present, empty where there is nothing to put.
+
+The database is written **last**, so a stick pulled part way has no database
+pointing at missing files; exporting again skips audio already copied in
+full. Plex tracks not yet on the tablet are fetched first, as KEEP OFFLINE
+does. MP3, AAC/M4A, WAV and AIFF are copied; FLAC is copied too but the
+summary warns that older players refuse it; anything else is skipped and
+named. Tracks never analysed go without a grid, and the summary counts them.
+
+The writer (`RekordboxPdbWriter`, `RekordboxAnlzWriter`) is checked by
+round-trip tests through our own reader and by `tools/measure/pdbcheck.py`.
+The fields nobody has decoded yet carry the values kimtore/rex writes, which
+rekordbox accepts, and in the ANLZ files the fixed values djl-analysis and
+rekordcrate record from real exports. Not written: PVBR (the seek index for
+VBR MP3s), the PWV4 colour preview and PSSI phrases. **Not yet tried on a
+CDJ.** `exportExt.pdb`, which newer
+players (CDJ-3000X, Opus Quad) prefer, is not written; those players are
+untested.
+
 ## Setup
 
 1. Sideload the APK (Settings → allow install from unknown sources).
