@@ -37,7 +37,11 @@ interface needs a powered hub.
    briefly (as the existing nudge does, `nudgeInternalPitch`), jog with the
    platter touched while stopped moves the position (`nativeCueTo`, scaled like
    T-038's drag). No scratching - that needs native work (stage 2, separate ticket).
-4. Ship maps for whatever DDJ models Adrian names (ask before writing them;
+   Mixer actions (channel fader, crossfader, EQ low/mid/high, trim, cue, master)
+   bind to T-041's ViewModel mixer functions; if T-041 has not landed, leave
+   those actions defined but inert.
+4. Ship maps for the DDJ-FLX4 and DDJ-FLX6 first (Adrian, 2026-11-29: the
+   most common ones friends bring), then other DDJ models (ask before writing them;
    build them from Pioneer's PDF, cite it in the JSON). Plus a **MIDI learn**
    mode in Setup: pick an action, move a control, the message is bound; learned
    bindings saved per device name with the T-016 settings store, so an unmapped

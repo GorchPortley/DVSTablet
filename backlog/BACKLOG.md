@@ -102,6 +102,10 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 47 | [T-039](tickets/T-039-midi-controllers.md) | Pioneer DDJ / USB MIDI controllers drive the decks | P2 | L | sonnet | yes | T-016 | TODO |
 | 48 | [T-040](tickets/T-040-pioneer-djm-driver.md) | Pioneer DJM mixers as the audio interface (750MK2 first) | P2 | XL | opus | yes | — | TODO |
 
+| # | ID | Title | P | Size | Model | HW | Depends on | Status |
+|---|---|---|---|---|---|---|---|---|
+| 49 | [T-041](tickets/T-041-controller-mixer.md) | Internal mixer for controller-only setups | P2 | L | opus | yes | — | TODO |
+
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
 - Deliberately excluded (README "settled" list): ring size, engine period, queue depth, 96 kHz, ring-level servo, `start_frame` counters, input trim as an SNR fix.

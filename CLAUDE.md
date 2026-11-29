@@ -67,7 +67,9 @@ Builds go to the Dropbox root as `TurnTablet-<major.minor>.apk` (old ones kept).
    release, digital input trim as an SNR fix. Starvation counters ≠ audible
    glitches; run-to-run variance is 1.8–9.0 events/s, so never rank on one capture.
 3. Keep `track.cpp`'s `MAP_POPULATE` + page touch — it fixed page-fault glitches.
-4. Never drop `armeabi-v7a`; never add a mixer.
+4. Never drop `armeabi-v7a`. In the DVS output mode each deck keeps its own
+   output pair with no mixing; a software mixer exists only in the separate
+   "Internal mixer" mode for controller-only setups (Adrian, 2026-11-29, T-041).
 5. Do not change caiaq output scheduling (output URBs mirror each input URB's
    packet layout, silence priming, queue depth) unless a ticket explicitly says
    so and is marked "Needs hardware: yes".
