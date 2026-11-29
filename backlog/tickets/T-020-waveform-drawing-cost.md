@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | M | sonnet | low | tablet only | T-019 |
+| NEEDS-HW-TEST | P2 | M | sonnet | low | tablet only | T-019 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/Visuals.kt`.
 
@@ -26,8 +26,15 @@
 - Change colours, zoom levels or layout.
 
 ## Acceptance
-- [ ] The overview's bucket loop runs only when the waveform or size changes.
-- [ ] Standard build passes.
+- [x] The overview's bucket loop runs only when the waveform or size changes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Play a deck at the widest zoom: transients no longer flicker; playhead still easy to find.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Files changed: app/src/main/java/com/turntablet/dvs/ui/Visuals.kt
+- Overview: static waveform rendered once into an ImageBitmap inside `drawWithCache` (reads only the waveform state); per frame draws bitmap + shade/playhead/halo/wedges. T-038 gestures untouched.
+- Scrolling: columns on an absolute-time grid, max per band over all covered buckets.
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none (ImageBitmap chosen over Path since colours vary per column)
