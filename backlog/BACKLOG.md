@@ -95,7 +95,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 46 | [T-038](tickets/T-038-waveform-drag.md) | Drag the waveforms to move through the track | P2 | S | sonnet | tab | — | TODO |
+| 46 | [T-038](tickets/T-038-waveform-drag.md) | Drag the waveforms to move through the track | P2 | S | sonnet | tab | — | NEEDS-HW-TEST |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.

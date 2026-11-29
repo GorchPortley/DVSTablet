@@ -2,6 +2,7 @@ package com.turntablet.dvs.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -50,8 +51,51 @@ fun ScrollingWaveform(
     accent: Color,
     secondsVisible: Double = 8.0,
     modifier: Modifier = Modifier,
+    onSeek: ((Double) -> Unit)? = null,
 ) {
-    Canvas(modifier = modifier.background(Palette.Panel)) {
+    val seek by rememberUpdatedState(onSeek)
+    val deckNow by rememberUpdatedState(deck)
+    val visibleNow by rememberUpdatedState(secondsVisible)
+    Canvas(
+        modifier = modifier
+            .background(Palette.Panel)
+            .pointerInput(onSeek != null) {
+                if (onSeek != null) {
+                    var startPos = 0.0
+                    var total = 0f
+                    var lastNs = 0L
+                    var pending = false
+                    // Waveform follows the finger: drag right = earlier in the track.
+                    fun target(): Double {
+                        val d = deckNow
+                        val dt = total.toDouble() * visibleNow / size.width.coerceAtLeast(1)
+                        return (startPos - dt).coerceIn(0.0, d.duration)
+                    }
+                    detectDragGestures(
+                        onDragStart = {
+                            startPos = deckNow.position
+                            total = 0f
+                            lastNs = 0L
+                            pending = false
+                        },
+                        onDragEnd = { if (pending) seek?.invoke(target()) },
+                        onDragCancel = { if (pending) seek?.invoke(target()) },
+                    ) { change, drag ->
+                        change.consume()
+                        if (deckNow.duration <= 0) return@detectDragGestures
+                        total += drag.x
+                        val now = System.nanoTime()
+                        if (now - lastNs >= 16_000_000L) {
+                            lastNs = now
+                            pending = false
+                            seek?.invoke(target())
+                        } else {
+                            pending = true
+                        }
+                    }
+                }
+            },
+    ) {
         val w = size.width
         val h = size.height
         val mid = h / 2f
@@ -174,6 +218,27 @@ fun OverviewWaveform(
                     detectTapGestures { offset ->
                         if (deck.duration > 0) {
                             seek?.invoke(deck.duration * (offset.x / size.width).toDouble())
+                        }
+                    }
+                }
+            }
+            .pointerInput(deck.duration, onSeek != null) {
+                if (onSeek != null) {
+                    var lastNs = 0L
+                    fun seekTo(x: Float) {
+                        if (deck.duration > 0) {
+                            val f = (x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                            seek?.invoke(deck.duration * f.toDouble())
+                        }
+                    }
+                    detectDragGestures(
+                        onDragStart = { offset -> lastNs = System.nanoTime(); seekTo(offset.x) },
+                    ) { change, _ ->
+                        change.consume()
+                        val now = System.nanoTime()
+                        if (now - lastNs >= 16_000_000L) {
+                            lastNs = now
+                            seekTo(change.position.x)
                         }
                     }
                 }

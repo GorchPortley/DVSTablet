@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | medium | tab | — |
+| NEEDS-HW-TEST | P2 | S | sonnet | medium | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/Visuals.kt`,
 `app/src/main/java/com/turntablet/dvs/MainActivity.kt` (wiring only).
@@ -37,11 +37,16 @@ every DJ app allows.
 - Change vertical gestures or the zoom buttons.
 
 ## Acceptance
-- [ ] Dragging the scrolling waveform moves the track smoothly with the finger, both directions.
-- [ ] Dragging along the overview moves the playhead continuously; tap still seeks.
-- [ ] Standard build passes.
+- [x] Dragging the scrolling waveform moves the track smoothly with the finger, both directions.
+- [x] Dragging along the overview moves the playhead continuously; tap still seeks.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Load a track, deck stopped: drag the big waveform left/right - it follows the finger and the position readout changes.
 2. Drag along the overview strip: the playhead follows; a tap still jumps.
 3. With the record playing in ABS mode: drag - the track jumps and keeps playing from the new point.
+
+## Implementation notes (2026-11-29, sonnet)
+- Files changed: ui/Visuals.kt, MainActivity.kt (onSeek wiring only)
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none (pending seek flushed on drag end; boxes ticked on build only, behaviour needs tablet test)
