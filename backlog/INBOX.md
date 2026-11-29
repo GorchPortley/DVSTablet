@@ -79,3 +79,4 @@ analysis FFT for hour-long mixes; PVBR index in the rekordbox export; caiaq.h co
 - [from T-017] MainActivity.handleUsbAttach: a Pioneer DJM replug does not auto-reconnect (only NI 0x17cc does); would need the supported-model check from SetupSheet/UsbAudio.findPioneerDevices plus a saved "last was Pioneer" setting.
 - [from T-036] tools/measure/pdbcheck.py:171 reads the PCP2 comment length at +44 and text at +48; RekordboxAnlz.kt (and rekordcrate) use +40/+44, so pdbcheck shows every comment empty. pdbcheck also hard-codes rb/export.pdb - a path argument would help.
 - [from T-036] RekordboxExport: no PVBR in the exported DAT; if a CDJ seeks VBR MP3s badly, generate the 400-entry index from the frame headers.
+- [from T-044] tools/measure/drive.py stats(): the caiaqstat logcat line is now off by default; run `adb shell setprop debug.turntablet.caiaqstat 1` before starting the device (prop resets on reboot) or stats() returns "".

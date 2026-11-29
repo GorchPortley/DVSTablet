@@ -114,7 +114,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 52 | [T-049](tickets/T-049-deck-fine-pitch-and-manual-loops.md) | Per-deck ±0.1% speed and manual loop IN/OUT | P1 | S | sonnet | tab | — | TODO |
 | 53 | [T-042](tickets/T-042-analysis-fixes.md) | Analyser: silence, short tracks, DnB octave, speed | P2 | M | sonnet | tab | — | TODO |
 | 54 | [T-043](tickets/T-043-decoder-robustness.md) | Decoder and PCM cache robustness | P2 | S | sonnet | tab | — | TODO |
-| 55 | [T-044](tickets/T-044-engine-safety-fixes.md) | Engine, player and driver safety fixes | P2 | M | opus | yes | — | TODO |
+| 55 | [T-044](tickets/T-044-engine-safety-fixes.md) | Engine, player and driver safety fixes | P2 | M | opus | yes | — | NEEDS-HW-TEST |
 | 56 | [T-045](tickets/T-045-library-import-fixes.md) | Library and rekordbox import fixes | P2 | M | sonnet | tab | — | TODO |
 | 57 | [T-050](tickets/T-050-pioneer-followups.md) | Pioneer DJM: replug reconnect, live routing, DJM-850 | P2 | S | sonnet | yes | — | TODO |
 | 58 | [T-046](tickets/T-046-ui-and-build-polish.md) | UI and build polish | P3 | M | sonnet | tab | T-047 | TODO |

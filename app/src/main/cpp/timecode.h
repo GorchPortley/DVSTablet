@@ -100,16 +100,19 @@ struct TimecodeChannel {
     void detectZeroCrossing(int32_t v, double alpha, int32_t threshold) {
         crossingTicker++;
         swapped = false;
-        if (v > zero + threshold && !positive) {
+        // In int64: on a clipped input v - zero (and zero +/- threshold)
+        // can leave the int32 range and drift the zero estimate.
+        const int64_t d = static_cast<int64_t>(v) - zero;
+        if (d > threshold && !positive) {
             swapped = true;
             positive = true;
             crossingTicker = 0;
-        } else if (v < zero - threshold && positive) {
+        } else if (d < -static_cast<int64_t>(threshold) && positive) {
             swapped = true;
             positive = false;
             crossingTicker = 0;
         }
-        zero += static_cast<int32_t>(alpha * (v - zero));
+        zero += static_cast<int32_t>(alpha * static_cast<double>(d));
     }
 };
 

@@ -97,6 +97,9 @@ void Player::retarget() {
         // Bend the pitch slightly so we converge on the true position
         // over kSyncTime seconds rather than jumping audibly.
         syncPitch_ = pitch_ / (diff / kSyncTime + pitch_);
+        // Near a direction change the denominator can pass through zero;
+        // normal tracking stays well inside this range.
+        syncPitch_ = std::clamp(syncPitch_, -kMaxSyncPitch, kMaxSyncPitch);
     }
 }
 
@@ -191,6 +194,13 @@ void Player::collect(float* out, unsigned frames) {
     const double effPitch = pitch_ * syncPitch_;
     const double step = sampleDt_ * effPitch;
 
+    // Not moving and silent at both ends of the block (a stopped deck, an
+    // idle preview): the interpolator would only multiply by zero.
+    if (step == 0.0 && volume_ == 0.0 && targetVolume == 0.0) {
+        std::memset(out, 0, sizeof(float) * frames * 2);
+        return;
+    }
+
     unsigned done = 0;
     double vol = volume_;
 
@@ -225,20 +235,13 @@ void Player::collect(float* out, unsigned frames) {
         done += chunk;
 
         // Wrap by moving the record-to-track mapping, so the record keeps
-        // turning forwards while the track repeats.
+        // turning forwards while the track repeats. Whole loop lengths are
+        // taken in one step, so a tiny loop cannot spin here.
         if (loopEnabled_ && loopOut_ > loopIn_) {
             const double len = loopOut_ - loopIn_;
-            double trackPos = position_ - offset_;
-            if (step > 0.0) {
-                while (trackPos >= loopOut_) {
-                    offset_ += len;
-                    trackPos -= len;
-                }
-            } else if (step < 0.0) {
-                while (trackPos < loopIn_) {
-                    offset_ -= len;
-                    trackPos += len;
-                }
+            const double trackPos = position_ - offset_;
+            if ((step > 0.0 && trackPos >= loopOut_) || (step < 0.0 && trackPos < loopIn_)) {
+                offset_ += std::floor((trackPos - loopIn_) / len) * len;
             }
         }
     }
@@ -247,6 +250,11 @@ void Player::collect(float* out, unsigned frames) {
 }
 
 void Player::cueTo(double trackSeconds) {
+    // A seek outside an active loop leaves the loop rather than being
+    // snapped straight back into it by the wrap.
+    if (loopEnabled_ && (trackSeconds < loopIn_ || trackSeconds >= loopOut_)) {
+        loopEnabled_ = false;
+    }
     // Keep the needle where it is and slide the track under it.
     offset_ = position_ - trackSeconds;
     syncPitch_ = 1.0;
@@ -323,7 +331,9 @@ bool Player::beatJump(double beats) {
         loopIn_ += delta;
         loopOut_ += delta;
     }
-    cueTo(target);
+    // Not cueTo(): the loop moved with us, so it must not be dropped.
+    offset_ = position_ - target;
+    syncPitch_ = 1.0;
     return true;
 }
 
