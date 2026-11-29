@@ -40,7 +40,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 14 | [T-011](tickets/T-011-rekordbox-import-transactions.md) | Speed up rekordbox import (transactions, playlist order) | P1 | M | sonnet | no | T-005 | DONE |
 | 15 | [T-015](tickets/T-015-album-art-jank-and-memory.md) | Album art jank, full-size decodes, lost art | P1 | M | sonnet | no | W-01 | DONE |
 | 16 | [T-016](tickets/T-016-persist-settings.md) | Persist settings, library/page state; auto-connect | P1 | M | sonnet | tab | — | NEEDS-HW-TEST |
-| 17 | [T-017](tickets/T-017-usb-attach-detach-handling.md) | Unplug/replug handling for the Audio 8 | P1 | M | sonnet | yes | T-016 | TODO |
+| 17 | [T-017](tickets/T-017-usb-attach-detach-handling.md) | Unplug/replug handling for the Audio 8 | P1 | M | sonnet | yes | T-016 | NEEDS-HW-TEST |
 
 **Checkpoint B →** `/ship`, run the hardware tests, re-analyse a few known-BPM tracks (T-008), re-import the rekordbox stick (T-010/T-011).
 

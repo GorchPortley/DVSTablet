@@ -1,7 +1,14 @@
 package com.turntablet.dvs
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
+import androidx.lifecycle.ViewModelProvider
+import com.turntablet.dvs.audio.UsbAudio
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -62,8 +69,39 @@ import com.turntablet.dvs.ui.LibraryPane
 import com.turntablet.dvs.ui.MixerPanel
 
 class MainActivity : ComponentActivity() {
+    private val usbDetachReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            usbDeviceExtra(intent)?.let { ViewModelProvider(this@MainActivity)[DjViewModel::class.java].onUsbDetached(it) }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun usbDeviceExtra(intent: Intent): UsbDevice? =
+        intent.getParcelableExtra(UsbManager.EXTRA_DEVICE)
+
+    /** Plugging the Audio 8 back in launches/foregrounds us: reconnect with the saved settings. */
+    private fun handleUsbAttach(intent: Intent?) {
+        if (intent?.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return
+        val device = usbDeviceExtra(intent) ?: return
+        if (device.vendorId != UsbAudio.VID_NATIVE_INSTRUMENTS) return
+        ViewModelProvider(this)[DjViewModel::class.java].connectNativeInstruments(this, device)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUsbAttach(intent)
+    }
+
+    override fun onDestroy() {
+        unregisterReceiver(usbDetachReceiver)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        registerReceiver(usbDetachReceiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_DETACHED))
+        if (savedInstanceState == null) handleUsbAttach(intent)
         // A DJ app that sleeps mid-set is useless.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         WindowCompat.setDecorFitsSystemWindows(window, false)

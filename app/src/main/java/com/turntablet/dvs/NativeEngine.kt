@@ -74,6 +74,7 @@ object NativeEngine {
     ): String
     external fun nativeStopDevice()
     external fun nativeDeviceName(): String
+    external fun nativeDeviceRunning(): Boolean
     external fun nativeLastError(): String
     external fun nativeSampleRate(): Int
     external fun nativeInputChannels(): Int

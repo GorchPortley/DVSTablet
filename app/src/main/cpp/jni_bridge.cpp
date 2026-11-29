@@ -163,6 +163,14 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStopDevice(JNI
     g_engine.stopDevice();
 }
 
+// True while a device is attached to the engine and its stream is alive.
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeDeviceRunning(JNIEnv*,
+                                                                                    jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
+    tt::AudioDevice* d = g_engine.device();
+    return (d && d->running()) ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeDeviceName(JNIEnv* env,
                                                                                 jobject) {
     std::lock_guard<std::mutex> lk(g_lifecycle);
