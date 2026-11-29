@@ -5,6 +5,15 @@ Every so often, ask a strong model to "turn the INBOX items worth doing into
 tickets using the template in backlog/README.md" — that is the PM step; the
 implementation stays with cheap models.
 
+## Swept 2026-11-29
+Most items below are now in T-042 (analysis), T-043 (decoder/cache), T-044 (engine/player/caiaq/aaudio),
+T-045 (library/import/pdbcheck), T-046 (UI/build), T-048 (playhead judder) and T-050 (Pioneer).
+Left here on purpose - **product calls for Adrian** or **hardware measurement first**:
+beat JUMP in ABS; guard against LOAD onto a playing deck; SET 1 undo/long-press; rekordbox
+re-import overwriting user cues/grids; `c++_static`; `mlock` for the PCM map; pinning the USB thread
+to big cores; a caiaq URB watchdog; a second AAudio output for the mixer's cue bus; streaming the
+analysis FFT for hour-long mixes; PVBR index in the rekordbox export; caiaq.h comment wording.
+
 ## From the 2026-10-04 audit (not verified line-by-line — confirm the premise before ticketing)
 
 **Timecode / analysis**
