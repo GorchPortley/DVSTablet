@@ -285,11 +285,32 @@ bool analyzeTrack(const std::string& pcmPath, unsigned rate, const std::string& 
         marginLog = runnerUpScore > 0.0 ? chosenScore / runnerUpScore : 0.0;
 
         res.bpm = chosen;
-        res.firstBeat = chosenPhase / frameRate + (kFftSize * 0.5) / (double(rate) / kDecim);
-        // Keep the grid anchor inside the first bar.
         const double beatLen = 60.0 / res.bpm;
-        while (res.firstBeat >= beatLen) res.firstBeat -= beatLen;
-        if (res.firstBeat < 0.0) res.firstBeat = 0.0;
+        const double period = 60.0 * frameRate / chosen;  // beat period in flux frames
+        const double offset = (kFftSize * 0.5) / (double(rate) / kDecim);
+
+        // The grid phase fixes the beat; pick which beat is the downbeat. Take
+        // the first grid beat in the first 30 s whose onset reaches half the
+        // strongest onset in that window (flux: no low band kept per frame here).
+        const long windowEnd = std::min(static_cast<long>(flux.size()), static_cast<long>(30.0 * frameRate));
+        float windowMax = 0.0f;
+        for (long i = 0; i < windowEnd; i++) windowMax = std::max(windowMax, flux[i]);
+        long beatIdx = 0;
+        for (long k = 0;; k++) {
+            const long i = std::lround(chosenPhase + static_cast<double>(k) * period);
+            if (i >= windowEnd) break;
+            if (i >= 0 && flux[i] > 0.5f * windowMax) {
+                beatIdx = k;
+                break;
+            }
+        }
+        double t1 = (chosenPhase + static_cast<double>(beatIdx) * period) / frameRate + offset;
+
+        // Fold into one bar (four beats) so the "1" is a real downbeat.
+        const double barLen = 4.0 * beatLen;
+        while (t1 >= barLen) t1 -= barLen;
+        if (t1 < 0.0) t1 = 0.0;
+        res.firstBeat = t1;
     }
 
     // --- Write the waveform sidecar --------------------------------------

@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | tablet only | T-008 |
+| NEEDS-HW-TEST | P2 | S | sonnet | low | tablet only | T-008 |
 
 **Files you may touch:** `app/src/main/cpp/analysis.cpp`.
 
@@ -27,8 +27,13 @@ the user has to fix it with SET 1.
 - Touch BPM detection (T-008) or rekordbox imports (they already carry the downbeat).
 
 ## Acceptance
-- [ ] `res.firstBeat` is in `[0, 4 * beatLen)` and lies on the detected beat grid.
-- [ ] Standard build passes.
+- [x] `res.firstBeat` is in `[0, 4 * beatLen)` and lies on the detected beat grid.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian, on the tablet)
 1. Re-analyse 5 tracks that start with a clear kick. The bar line (brighter grid line) should sit on the first kick of a phrase for most of them.
+
+## Implementation notes (2026-11-29, claude-haiku-5-5)
+- Files changed: `app/src/main/cpp/analysis.cpp`, `backlog/BACKLOG.md` (status), this ticket (status, notes)
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: the anchors had moved (fold is at `analysis.cpp:290-291`, not 252-253; premise still held). Step 2 uses spectral flux, not low-band onset, because `analyzeTrack` keeps no per-frame low-band series (only per-bucket sums in pass 1). The downbeat search covers the first 30 s of flux frames; if no grid beat reaches 50% of the window maximum, the first grid beat is kept (old behaviour, then folded to one bar).

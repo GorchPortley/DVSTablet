@@ -64,7 +64,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 28 | [T-018](tickets/T-018-reset-engine-on-viewmodel-clear.md) | Old tracks stay live after back-out and reopen | P2 | XS | haiku | no | T-004 | TODO |
 | 29 | [T-012](tickets/T-012-rekordbox-anlz-streaming-read.md) | Stop reading whole .EXT files / export.pdb twice | P2 | M | sonnet | no | T-011 | DONE |
 | 30 | [T-013](tickets/T-013-rekordbox-import-error-reporting.md) | rekordbox import hides the real error | P2 | S | sonnet | no | T-012 | DONE |
-| 31 | [T-009](tickets/T-009-first-beat-fold-to-bar.md) | Analyser folds the "1" into a beat, not a bar | P2 | S | sonnet | tab | T-008 | TODO |
+| 31 | [T-009](tickets/T-009-first-beat-fold-to-bar.md) | Analyser folds the "1" into a beat, not a bar | P2 | S | sonnet | tab | T-008 | NEEDS-HW-TEST |
 | 32 | [T-019](tickets/T-019-reduce-30hz-recomposition.md) | Whole screen recomposes 30x/s | P2 | M | sonnet | tab | T-007 | NEEDS-HW-TEST |
 | 33 | [T-020](tickets/T-020-waveform-drawing-cost.md) | Overview redrawn per frame; scrolling waveform shimmers | P2 | M | sonnet | tab | T-019 | TODO |
 | 34 | [T-025](tickets/T-025-caiaq-hot-path-cpu.md) | Two avoidable CPU costs on the USB audio thread | P2 | S | sonnet | yes | W-01 | NEEDS-HW-TEST |
