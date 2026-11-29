@@ -13,6 +13,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.turntablet.dvs.NativeEngine
 
 data class AudioEndpoint(val id: Int, val name: String, val type: Int, val channels: List<Int>)
 
@@ -52,6 +53,9 @@ object AudioDevices {
 /** A Native Instruments interface we know how to drive ourselves. */
 data class CaiaqDeviceInfo(val device: UsbDevice, val label: String)
 
+/** A Pioneer DJ device; [supported] when the native DJM table has an entry for it. */
+data class PioneerDeviceInfo(val device: UsbDevice, val label: String, val supported: Boolean)
+
 /**
  * Finds and opens Native Instruments "caiaq" interfaces.
  *
@@ -75,8 +79,76 @@ object UsbAudio {
         0x0815 to "Audio Kontrol 1",
     )
 
+    /** Pioneer DJ (newer products) and Pioneer Corp. (the original DJM-750). */
+    const val VID_PIONEER_DJ = 0x2b73
+    const val VID_PIONEER = 0x08e4
+
     /** Connections are held here so the descriptor stays valid while streaming. */
     private var connection: UsbDeviceConnection? = null
+    /** UsbDevice.deviceName of [connection], so the probe can tell a live device. */
+    private var connectedName: String? = null
+
+    /** Every Pioneer device attached; the label comes from the native table when it knows it. */
+    fun findPioneerDevices(context: Context): List<PioneerDeviceInfo> {
+        val um = context.getSystemService(Context.USB_SERVICE) as UsbManager
+        return um.deviceList.values
+            .filter { it.vendorId == VID_PIONEER_DJ || it.vendorId == VID_PIONEER }
+            .map {
+                val known = NativeEngine.nativePioneerModelName(it.vendorId, it.productId)
+                val label = known.ifEmpty {
+                    it.productName ?: String.format("Pioneer device %04x", it.productId)
+                }
+                PioneerDeviceInfo(it, label, known.isNotEmpty())
+            }
+    }
+
+    /** Every attached USB device, for the probe report. */
+    fun allDevices(context: Context): List<UsbDevice> {
+        val um = context.getSystemService(Context.USB_SERVICE) as UsbManager
+        return um.deviceList.values.sortedBy { it.deviceName }
+    }
+
+    /**
+     * Builds the probe report for [device] (permission must already be held).
+     * If it is the device streaming now, its open connection is used and left
+     * alone; otherwise a separate connection is opened for the probe, so the
+     * stream on another device is not disturbed. Blocking.
+     */
+    fun probe(
+        context: Context,
+        device: UsbDevice,
+        inPairs: IntArray,
+        outPairs: IntArray,
+        lineInputs: Boolean,
+    ): String {
+        val sb = StringBuilder()
+        sb.append("==== TurnTablet USB probe, ${java.util.Date()} ====\n")
+        sb.append("Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}), ")
+            .append("${Build.MANUFACTURER} ${Build.MODEL}, ABIs ${Build.SUPPORTED_ABIS.joinToString()}\n")
+        sb.append("routing: in pairs ${inPairs.joinToString()} out pairs ${outPairs.joinToString()} ")
+            .append(if (lineInputs) "LINE\n" else "PHONO\n")
+        sb.append("Android sees: $device\n")
+        val live = connection
+        if (live != null && connectedName == device.deviceName) {
+            sb.append(NativeEngine.nativeUsbProbe(live.fileDescriptor, device.vendorId,
+                device.productId, true, inPairs, outPairs, lineInputs))
+        } else {
+            val um = context.getSystemService(Context.USB_SERVICE) as UsbManager
+            val conn = um.openDevice(device)
+            if (conn == null) {
+                sb.append("openDevice returned null - no permission, or the device went away\n")
+            } else {
+                try {
+                    sb.append(NativeEngine.nativeUsbProbe(conn.fileDescriptor, device.vendorId,
+                        device.productId, false, inPairs, outPairs, lineInputs))
+                } finally {
+                    conn.close()
+                }
+            }
+        }
+        sb.append("\n")
+        return sb.toString()
+    }
 
     fun findDevices(context: Context): List<CaiaqDeviceInfo> {
         val um = context.getSystemService(Context.USB_SERVICE) as UsbManager
@@ -171,11 +243,13 @@ object UsbAudio {
             return -1
         }
         connection = conn
+        connectedName = device.deviceName
         return conn.fileDescriptor
     }
 
     fun closeConnection() {
         connection?.close()
         connection = null
+        connectedName = null
     }
 }

@@ -4,6 +4,7 @@
 // where noted; the engine's own locking keeps the audio thread safe.
 
 #include <jni.h>
+#include <unistd.h>
 
 #include <memory>
 #include <mutex>
@@ -14,6 +15,7 @@
 #include "caiaq.h"
 #include "decoder.h"
 #include "engine.h"
+#include "pioneer_djm.h"
 
 namespace {
 
@@ -33,6 +35,24 @@ std::string g_lastError;
 // g_lastError. Taken only from JNI entry points (UI / IO threads); the audio
 // and USB threads never call JNI, so this is never touched on the audio path.
 std::mutex g_lifecycle;
+
+// Copies up to `max` ints out of a Java int[]; returns how many.
+int copyInts(JNIEnv* env, jintArray arr, int* out, int max) {
+    if (!arr) return 0;
+    int n = static_cast<int>(env->GetArrayLength(arr));
+    if (n > max) n = max;
+    if (n > 0) env->GetIntArrayRegion(arr, 0, n, reinterpret_cast<jint*>(out));
+    return n;
+}
+
+// Counters of whatever device is streaming now, for the probe report.
+std::string liveDeviceReport() {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
+    tt::AudioDevice* d = g_engine.device();
+    if (auto* p = dynamic_cast<tt::PioneerDjmDevice*>(d)) return p->diagnostics();
+    if (auto* c = dynamic_cast<tt::CaiaqDevice*>(d)) return c->diagnostics();
+    return d ? std::string(d->name()) + " (no counters)" : "no device streaming";
+}
 
 }  // namespace
 
@@ -79,6 +99,63 @@ JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartCaiaq
     }
     g_lastError.clear();
     return JNI_TRUE;
+}
+
+// Pioneer DJM mixer (T-040). The pairs are the engine's per-deck routing,
+// turned into mixer routing requests at open.
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStartPioneer(
+    JNIEnv* env, jobject, jint fd, jint vendorId, jint productId, jint sampleRate,
+    jintArray inPairs, jintArray outPairs, jboolean lineInputs, jint bufferFrames,
+    jint blockFrames) {
+    int ins[4] = {0, 1, 2, 3}, outs[4] = {0, 1, 2, 3};
+    const int nIn = copyInts(env, inPairs, ins, 4);
+    const int nOut = copyInts(env, outPairs, outs, 4);
+    std::lock_guard<std::mutex> lk(g_lifecycle);
+    auto dev = std::make_unique<tt::PioneerDjmDevice>(fd, static_cast<uint16_t>(vendorId),
+                                                      static_cast<uint16_t>(productId),
+                                                      static_cast<unsigned>(sampleRate));
+    dev->setRouting(ins, outs, nIn < nOut ? nIn : nOut, lineInputs == JNI_TRUE);
+    dev->setBufferFrames(static_cast<unsigned>(bufferFrames));
+    dev->setBlockFrames(static_cast<unsigned>(blockFrames));
+    if (!dev->open()) {
+        g_lastError = dev->lastError();
+        return JNI_FALSE;
+    }
+    if (!g_engine.startDevice(std::move(dev))) {
+        g_lastError = g_engine.lastStartError();
+        return JNI_FALSE;
+    }
+    g_lastError.clear();
+    return JNI_TRUE;
+}
+
+// Model name from the DJM table, or "" if this driver has no entry for it.
+JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativePioneerModelName(
+    JNIEnv* env, jobject, jint vendorId, jint productId) {
+    const tt::djm::Model* m =
+        tt::djm::findModel(static_cast<uint16_t>(vendorId), static_cast<uint16_t>(productId));
+    return env->NewStringUTF(m ? m->name : "");
+}
+
+// Probe report for any USB device. Blocking (about a second when it runs a
+// trial stream or samples a live one); call from a background thread. `live`
+// means `fd` belongs to the device the engine is streaming from right now, so
+// it is left alone and its counters are sampled one second apart instead.
+JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeUsbProbe(
+    JNIEnv* env, jobject, jint fd, jint vendorId, jint productId, jboolean live,
+    jintArray inPairs, jintArray outPairs, jboolean lineInputs) {
+    int ins[4] = {0, 1, 2, 3}, outs[4] = {0, 1, 2, 3};
+    const int nIn = copyInts(env, inPairs, ins, 4);
+    const int nOut = copyInts(env, outPairs, outs, 4);
+    std::string r = tt::usbProbeReport(fd, static_cast<uint16_t>(vendorId),
+                                       static_cast<uint16_t>(productId), live != JNI_TRUE, ins,
+                                       outs, nIn < nOut ? nIn : nOut, lineInputs == JNI_TRUE);
+    if (live == JNI_TRUE) {
+        r += "--- live device counters ---\n" + liveDeviceReport() + "\n";
+        usleep(1000 * 1000);
+        r += "--- 1 s later ---\n" + liveDeviceReport() + "\n";
+    }
+    return env->NewStringUTF(r.c_str());
 }
 
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeStopDevice(JNIEnv*, jobject) {
@@ -313,6 +390,9 @@ JNIEXPORT jstring JNICALL Java_com_turntablet_dvs_NativeEngine_nativeAudioDiagno
                                                                                       jobject) {
     std::lock_guard<std::mutex> lk(g_lifecycle);
     tt::AudioDevice* d = g_engine.device();
+    if (auto* djm = dynamic_cast<tt::PioneerDjmDevice*>(d)) {
+        return env->NewStringUTF(djm->diagnostics().c_str());
+    }
     auto* caiaq = dynamic_cast<tt::CaiaqDevice*>(d);
     if (!caiaq) return env->NewStringUTF("");
     return env->NewStringUTF(caiaq->diagnostics().c_str());

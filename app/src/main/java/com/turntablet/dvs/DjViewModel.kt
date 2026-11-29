@@ -520,6 +520,72 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- Pioneer DJM mixers and the USB probe report (T-040) ----
+
+    /** Decks on the mixer's LINE inputs rather than PHONO. Applied when the mixer connects. */
+    var pioneerLineInputs by mutableStateOf(false)
+    /** Where the last USB probe report was written, or why it was not. */
+    var usbProbeStatus by mutableStateOf("")
+        private set
+
+    fun pioneerDevices(context: Context) = UsbAudio.findPioneerDevices(context)
+    fun usbDevices(context: Context) = UsbAudio.allDevices(context)
+
+    /**
+     * Opens a Pioneer DJM mixer as the audio interface. Each deck's routing
+     * pairs become mixer routing (capture pair -> that channel's PHONO/LINE,
+     * output pair -> that channel's USB input) at connect time.
+     */
+    fun connectPioneer(context: Context, device: UsbDevice) {
+        lastNiDevice = null // the NI re-open hooks must not grab the mixer
+        val ins = deckInputPairs.toIntArray()
+        val outs = deckOutputPairs.toIntArray()
+        val line = pioneerLineInputs
+        UsbAudio.requestPermission(context, device) { granted ->
+            if (!granted) {
+                audio = audio.copy(connected = false, error = "USB permission denied")
+                return@requestPermission
+            }
+            viewModelScope.launch(deviceDispatcher) {
+                NativeEngine.nativeStopDevice()
+                val fd = UsbAudio.openFd(context, device)
+                if (fd < 0) {
+                    withContext(Dispatchers.Main) {
+                        audio = audio.copy(connected = false, error = "Could not open USB device")
+                    }
+                    return@launch
+                }
+                val ok = NativeEngine.nativeStartPioneer(fd, device.vendorId, device.productId,
+                    sampleRate, ins, outs, line, bufferFrames, blockFrames)
+                withContext(Dispatchers.Main) { refreshAudioStatus(ok) }
+            }
+        }
+    }
+
+    /** Appends a probe report for [device] to files/usb-probe.txt. */
+    fun runUsbProbe(context: Context, device: UsbDevice) {
+        val ins = deckInputPairs.toIntArray()
+        val outs = deckOutputPairs.toIntArray()
+        val line = pioneerLineInputs
+        usbProbeStatus = "Probing ${device.productName ?: device.deviceName}..."
+        UsbAudio.requestPermission(context, device) { granted ->
+            if (!granted) {
+                usbProbeStatus = "USB permission denied - the probe needs it"
+                return@requestPermission
+            }
+            viewModelScope.launch(deviceDispatcher) {
+                val msg = runCatching {
+                    val text = UsbAudio.probe(context, device, ins, outs, line)
+                    val dir = getApplication<Application>().getExternalFilesDir(null)
+                    val out = java.io.File(dir, "usb-probe.txt")
+                    out.appendText(text)
+                    "Probe report added to ${out.absolutePath}"
+                }.getOrElse { "Probe failed: ${it.message}" }
+                withContext(Dispatchers.Main) { usbProbeStatus = msg }
+            }
+        }
+    }
+
     /** Falls back to Android's own audio stack (built-in, or a class-compliant interface). */
     fun connectAndroidAudio(outId: Int, inId: Int, rate: Int = 48000, statusNote: String? = null) {
         settings.putInt(Settings.LAST_AAUDIO_OUT, outId)

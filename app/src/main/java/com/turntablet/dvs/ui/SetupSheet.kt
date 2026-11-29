@@ -26,7 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.turntablet.dvs.AudioStatus
+import com.turntablet.dvs.DjViewModel
 import com.turntablet.dvs.audio.AudioEndpoint
 import com.turntablet.dvs.audio.CaiaqDeviceInfo
 
@@ -189,6 +196,8 @@ fun SetupSheet(
                     Spacer(Modifier.height(6.dp))
                 }
             }
+
+            PioneerAndProbeSection(audio)
 
             // ---- Android audio ----
             SectionTitle("ANDROID AUDIO (class-compliant or built-in)")
@@ -608,5 +617,75 @@ private fun SmallButton(label: String, onClick: () -> Unit) {
             .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
         Text(label, color = Palette.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+/**
+ * Pioneer DJM mixers as the interface, and the USB probe report (T-040).
+ * Self-contained: it reads the activity's DjViewModel itself, so the sheet's
+ * parameter list and its call site stay untouched.
+ */
+@Composable
+private fun PioneerAndProbeSection(audio: AudioStatus) {
+    val vm: DjViewModel = viewModel()
+    val context = LocalContext.current
+    var pioneers by remember { mutableStateOf(vm.pioneerDevices(context)) }
+    var usbDevices by remember { mutableStateOf(vm.usbDevices(context)) }
+
+    SectionTitle("PIONEER DJ MIXER")
+    if (pioneers.isEmpty()) {
+        Text(
+            "None detected. Connect the mixer's USB port (a powered hub helps) and tap RESCAN USB.",
+            color = Palette.TextDim,
+            fontSize = 11.sp,
+        )
+    } else {
+        pioneers.forEach { d ->
+            Choice(
+                label = if (d.supported) d.label else "${d.label} (not supported yet - run the probe)",
+                subtitle = "USB %04x:%04x".format(d.device.vendorId, d.device.productId),
+                selected = d.supported && audio.connected && audio.name.startsWith(d.label),
+            ) { if (d.supported) vm.connectPioneer(context, d.device) }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
+    Choice(
+        "Decks on the mixer's LINE inputs",
+        "Off: each deck's channel sends its PHONO input to the tablet. Applied when you connect.",
+        vm.pioneerLineInputs,
+    ) { vm.pioneerLineInputs = !vm.pioneerLineInputs }
+    Text(
+        "Channel routing below picks the mixer channel: input pair 1/2 is CH1, 3/4 is CH2 and so " +
+            "on (on the DJM-A9, 1/2 is the master recording and CH1 is 3/4). The deck's output " +
+            "pair is pointed at that channel's USB input where the mixer allows it. Set the " +
+            "channel's input selector to USB to hear the deck. Reconnect after changing routing.",
+        color = Palette.TextDim,
+        fontSize = 11.sp,
+    )
+
+    SectionTitle("USB PROBE REPORT")
+    Text(
+        "Tap a device to add a report to usb-probe.txt: every descriptor, the driver's table " +
+            "entry and, for a Pioneer mixer, each setup request and one second of stream " +
+            "counters. Run it once on any interface you only have for an evening.",
+        color = Palette.TextDim,
+        fontSize = 11.sp,
+    )
+    Spacer(Modifier.height(6.dp))
+    usbDevices.forEach { dev ->
+        Choice(
+            label = dev.productName ?: dev.deviceName,
+            subtitle = "USB %04x:%04x - tap to probe".format(dev.vendorId, dev.productId),
+            selected = false,
+        ) { vm.runUsbProbe(context, dev) }
+        Spacer(Modifier.height(4.dp))
+    }
+    if (vm.usbProbeStatus.isNotBlank()) {
+        Text(vm.usbProbeStatus, color = Palette.Warn, fontSize = 11.sp)
+    }
+    Spacer(Modifier.height(6.dp))
+    SmallButton("RESCAN USB") {
+        pioneers = vm.pioneerDevices(context)
+        usbDevices = vm.usbDevices(context)
     }
 }

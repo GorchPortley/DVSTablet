@@ -44,6 +44,34 @@ object NativeEngine {
         bufferFrames: Int,
         blockFrames: Int,
     ): Boolean
+    /**
+     * Opens a Pioneer DJM mixer (T-040). [inPairs]/[outPairs] are the decks'
+     * engine pairs, turned into mixer routing; [lineInputs] captures each
+     * channel's LINE input instead of PHONO.
+     */
+    external fun nativeStartPioneer(
+        fd: Int,
+        vendorId: Int,
+        productId: Int,
+        sampleRate: Int,
+        inPairs: IntArray,
+        outPairs: IntArray,
+        lineInputs: Boolean,
+        bufferFrames: Int,
+        blockFrames: Int,
+    ): Boolean
+    /** Model name from the native DJM table, or "" if there is no entry. */
+    external fun nativePioneerModelName(vendorId: Int, productId: Int): String
+    /** Native half of the USB probe report. Blocks about a second; not on the main thread. */
+    external fun nativeUsbProbe(
+        fd: Int,
+        vendorId: Int,
+        productId: Int,
+        live: Boolean,
+        inPairs: IntArray,
+        outPairs: IntArray,
+        lineInputs: Boolean,
+    ): String
     external fun nativeStopDevice()
     external fun nativeDeviceName(): String
     external fun nativeLastError(): String

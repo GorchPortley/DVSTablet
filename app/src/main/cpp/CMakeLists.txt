@@ -15,6 +15,7 @@ add_library(turntable SHARED
         aaudio_device.cpp
         caiaq.cpp
         mixer.cpp
+        pioneer_djm.cpp
 )
 
 target_include_directories(turntable PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
