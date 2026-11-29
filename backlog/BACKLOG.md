@@ -109,7 +109,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 ## Wave 7 — Adrian's requests (2026-11-29) and the inbox sweep
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 50 | [T-047](tickets/T-047-library-offline-and-multiselect.md) | Library: offline-only view, single-track offline, multi-select to crates | P1 | M | sonnet | tab | — | TODO |
+| 50 | [T-047](tickets/T-047-library-offline-and-multiselect.md) | Library: offline-only view, single-track offline, multi-select to crates | P1 | M | sonnet | tab | — | NEEDS-HW-TEST |
 | 51 | [T-048](tickets/T-048-waveform-flicker.md) | Waveforms pulse light and dark; smoother playhead | P1 | S | sonnet | tab | — | TODO |
 | 52 | [T-049](tickets/T-049-deck-fine-pitch-and-manual-loops.md) | Per-deck ±0.1% speed and manual loop IN/OUT | P1 | S | sonnet | tab | — | TODO |
 | 53 | [T-042](tickets/T-042-analysis-fixes.md) | Analyser: silence, short tracks, DnB octave, speed | P2 | M | sonnet | tab | — | TODO |

@@ -397,6 +397,16 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 offlineKeys = vm.offlineKeys,
                 offlineBusy = vm.offlineBusy,
                 onKeepOffline = vm::keepOffline,
+                onRemoveOffline = vm::removeOffline,
+                onTablet = vm.onTablet,
+                onToggleOnTablet = vm::toggleOnTablet,
+                selectMode = vm.selectMode,
+                onToggleSelectMode = vm::toggleSelectMode,
+                selection = vm.selection,
+                selectedGroups = vm.selectedGroups,
+                onToggleTrack = vm::toggleTrackSelected,
+                onToggleGroup = vm::toggleGroupSelected,
+                onAddSelectionToCrate = vm::addSelectionToCrate,
                 exportBusy = vm.exportBusy,
                 onExportUsb = {
                     if (vm.exportBusy) {

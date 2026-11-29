@@ -198,6 +198,18 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var offlineBusy by mutableStateOf(false)
         private set
+
+    /** ON TABLET: hide Plex tracks that are not held offline (T-047). */
+    var onTablet by mutableStateOf(settings.getBool(Settings.LIBRARY_ON_TABLET, false))
+        private set
+
+    /** Multi-select mode (T-047): [selection] in tap order, [selectedGroups] the ticked group rows. */
+    var selectMode by mutableStateOf(false)
+        private set
+    var selection by mutableStateOf<List<TrackEntry>>(emptyList())
+        private set
+    var selectedGroups by mutableStateOf<Set<String>>(emptySet())
+        private set
     var scanStatus by mutableStateOf("")
     private var rescanning = false
     private var purging = false
@@ -743,18 +755,21 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             val d = drill
             val term = searchTerm
             val src = activeSource?.id
+            val only = if (onTablet) offlineKeys else null
             if (f != "tracks" && d == null) {
                 // Grouped view: list the artists, labels, playlists...
                 val list = when (f) {
                     "playlist", "collection" -> {
                         val kind = if (f == "playlist") Crate.KIND_PLEX_PLAYLIST
                         else Crate.KIND_PLEX_COLLECTION
+                        val here = if (only != null) library.crateCountsOnTablet(only) else null
                         library.crates().filter {
                             it.kind == kind && (src == null || it.sourceId == src) &&
                                 (term.isBlank() || it.name.contains(term.trim(), ignoreCase = true))
-                        }.map { Group(it.name, it.count, it.id) }
+                        }.map { Group(it.name, here?.get(it.id) ?: if (here != null) 0 else it.count, it.id) }
+                            .filter { here == null || it.count > 0 }
                     }
-                    else -> library.groups(f, term, src)
+                    else -> library.groups(f, term, src, only)
                 }
                 ensureActive()
                 withContext(Dispatchers.Main) { groups = list }
@@ -765,7 +780,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             // A synced playlist was ordered on purpose, so the default sort
             // inside one is that order rather than by artist.
             val sort = if (sortBy == "artist" && crate?.kind == Crate.KIND_PLEX_PLAYLIST) "order" else sortBy
-            val list = library.browse(term, sort, src, crate?.id, field, d)
+            val list = library.browse(term, sort, src, crate?.id, field, d, only)
             // The query itself cannot be interrupted; drop its result if a
             // newer one has replaced it in the meantime.
             ensureActive()
@@ -777,6 +792,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Named `select...`: a `setFacet` would clash with the property's own setter. */
     fun selectFacet(f: String) {
+        clearSelection()
         pendingCrateId = -1L
         facet = f
         drill = null
@@ -787,6 +803,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openGroup(g: Group) {
+        clearSelection()
         pendingCrateId = -1L
         drill = g.name
         if (facet == "playlist" || facet == "collection") {
@@ -799,6 +816,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeGroup() {
+        clearSelection()
         pendingCrateId = -1L
         drill = null
         if (activeCrate?.kind != Crate.KIND_USER) activeCrate = null
@@ -1753,6 +1771,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.Main) {
             offlineKeys = keys
             plex = plex.copy(offlineCount = keys.size, offlineBytes = bytes)
+            if (onTablet) refreshLibrary()
         }
     }
 
@@ -2163,6 +2182,79 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         pendingCrateId = -1L
         activeCrate = crate
         refreshLibrary()
+    }
+
+    // ---- ON TABLET and multi-select (T-047) -----------------------------------
+
+    fun toggleOnTablet() {
+        onTablet = !onTablet
+        settings.putBool(Settings.LIBRARY_ON_TABLET, onTablet)
+        refreshLibrary()
+    }
+
+    private fun clearSelection() {
+        selection = emptyList()
+        selectedGroups = emptySet()
+    }
+
+    fun toggleSelectMode() {
+        selectMode = !selectMode
+        clearSelection()
+    }
+
+    fun toggleTrackSelected(t: TrackEntry) {
+        selection = if (selection.any { it.id == t.id }) selection.filter { it.id != t.id }
+        else selection + t
+    }
+
+    /** Ticks or unticks every track of a group row, respecting ON TABLET. */
+    fun toggleGroupSelected(g: Group) {
+        val tag = "${g.id}/${g.name}"
+        val adding = tag !in selectedGroups
+        selectedGroups = if (adding) selectedGroups + tag else selectedGroups - tag
+        val f = facet
+        val src = activeSource?.id
+        val only = if (onTablet) offlineKeys else null
+        viewModelScope.launch(Dispatchers.IO) {
+            val list = if (f == "playlist" || f == "collection") {
+                library.crateTracks(g.id).filter { only == null || !it.isPlex || it.key in only }
+            } else {
+                library.browse("", "artist", src, null, f, g.name, only)
+            }
+            withContext(Dispatchers.Main) {
+                val ids = list.map { it.id }.toSet()
+                selection = if (adding) selection + list.filter { n -> selection.none { it.id == n.id } }
+                else selection.filter { it.id !in ids }
+            }
+        }
+    }
+
+    /** Files the whole selection into [crate], or into a new crate called [newName] when [crate] is null. */
+    fun addSelectionToCrate(crate: Crate?, newName: String = "") {
+        val picked = selection
+        if (picked.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = crate?.id ?: library.crateNamed(newName.trim().ifBlank { return@launch })
+            if (id < 0) return@launch
+            library.addToCrate(id, picked.map { it.id })
+            val list = library.crates()
+            withContext(Dispatchers.Main) {
+                crates = list
+                scanStatus = "Added ${picked.size} tracks to ${crate?.name ?: newName.trim()}"
+                selectMode = false
+                clearSelection()
+            }
+        }
+    }
+
+    /** Deletes the offline file of one Plex track. */
+    fun removeOffline(t: TrackEntry) {
+        if (!t.isPlex) return
+        viewModelScope.launch(Dispatchers.IO) {
+            plexStore.file(t).delete()
+            refreshOffline()
+            withContext(Dispatchers.Main) { refreshLibrary() }
+        }
     }
 
     fun addSelectedToCrate(crate: Crate) {

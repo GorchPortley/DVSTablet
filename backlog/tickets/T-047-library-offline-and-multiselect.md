@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P1 | M | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt`,
 `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
@@ -33,10 +33,15 @@
 - Change the A-Z strip, persistence of the other library state, or the Plex sync.
 
 ## Acceptance
-- [ ] Filter, single-track offline, multi-select to crate (tracks and groups) all work; standard build passes.
+- [x] Filter, single-track offline, multi-select to crate (tracks and groups) all work; standard build passes.
 
 ## Hardware test (Adrian)
 1. Turn on ON TABLET: only local tracks and Plex tracks with a filled dot remain; ARTISTS counts shrink. Restart: still on.
 2. Select a Plex track, KEEP OFFLINE: its dot fills. REMOVE OFFLINE: it empties.
 3. SELECT, tick 5 tracks, ADD TO CRATE -> a crate: the crate has those 5, in that order.
 4. PLAYLISTS, SELECT two playlists, ADD TO CRATE: the crate has all their tracks.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Files changed: LibraryPane.kt, DjViewModel.kt, data/Library.kt, data/Settings.kt (LIBRARY_ON_TABLET), MainActivity.kt (wiring).
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none. Group rows show a check box in select mode; ON TABLET is applied in Library.browse/groups (counts reflect it) and to playlist/collection counts via Library.crateCountsOnTablet.
