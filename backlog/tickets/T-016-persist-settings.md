@@ -60,9 +60,15 @@ Adrian: "library view resets when you leave, settings are not saved on close."
 - [ ] Each setting in Why 1 survives force-stop and relaunch.
 - [ ] LIBRARY -> MIX -> LIBRARY keeps facet, opened group and scroll position.
 - [ ] Relaunch reopens the view (MIX or LIBRARY) and library state that was left.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Set control record, routing, trims and buffer to non-defaults. Force-stop the app and reopen: all restored.
 2. In LIBRARY, open ARTISTS, open an artist, scroll down. Switch to MIX and back: same artist, same scroll position. Force-stop and reopen: back in LIBRARY on that artist.
 3. With the Audio 8 attached and permission granted before, reopening connects automatically.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Files changed: DjViewModel.kt, data/Settings.kt (new), MainActivity.kt, ui/LibraryPane.kt (two LazyListState params only).
+- Build: BUILD SUCCESSFUL
+- Other acceptance boxes need the tablet; not ticked.
+- Deviations from the ticket: none. Saved source/crate ids resolve after their lists load (fall back to All if gone). Track list scrolls to top on facet/group/source/crate/sort change.

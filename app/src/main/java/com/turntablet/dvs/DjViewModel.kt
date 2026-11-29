@@ -29,6 +29,7 @@ import com.turntablet.dvs.data.PlexStore
 import com.turntablet.dvs.data.RekordboxImporter
 import com.turntablet.dvs.data.Source
 import com.turntablet.dvs.data.Scanner
+import com.turntablet.dvs.data.Settings
 import com.turntablet.dvs.data.TrackEntry
 import com.turntablet.dvs.data.Waveform
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -115,6 +116,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     private val plexPrefs = PlexPrefs(app)
     private val plexApi = PlexApi(plexPrefs.clientId)
     private val plexStore = PlexStore(app)
+    private val settings = Settings(app)
 
     /** Where cached album art lives; the library rows read from here. */
     val artDir: java.io.File get() = cache.cacheDir
@@ -239,10 +241,49 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     var inputGainDb = mutableStateListOf(0, 0, 0, 0)
         private set
 
+    /** Which page was showing (false = MIX) and the waveform zoom; both persist. */
+    var libraryView by mutableStateOf(false)
+        private set
+    var zoomSeconds by mutableStateOf(8.0)
+        private set
+
+    /** First visible row of the track list when last seen, restored once after launch. */
+    var savedScrollIndex = 0
+        private set
+
+    /** Saved ids waiting for their lists to load before they can be resolved. */
+    private var pendingSourceId = -1L
+    private var pendingCrateId = -1L
+
+    /** Named `show...`/`select...`: a `setLibraryView` would clash with the property's setter. */
+    fun showLibrary(on: Boolean) {
+        libraryView = on
+        settings.putBool(Settings.LIBRARY_VIEW, on)
+    }
+
+    fun selectZoom(seconds: Double) {
+        zoomSeconds = seconds
+        settings.putInt(Settings.ZOOM_SECONDS, seconds.toInt())
+    }
+
+    fun rememberLibraryScroll(index: Int) {
+        savedScrollIndex = index
+        settings.putInt(Settings.LIBRARY_SCROLL, index)
+    }
+
+    private fun saveLibraryState() {
+        settings.putString(Settings.LIBRARY_FACET, facet)
+        settings.putString(Settings.LIBRARY_DRILL, drill ?: "")
+        settings.putLong(Settings.LIBRARY_SOURCE_ID, activeSource?.id ?: pendingSourceId)
+        settings.putLong(Settings.LIBRARY_CRATE_ID, activeCrate?.id ?: pendingCrateId)
+        settings.putString(Settings.LIBRARY_SORT, sortBy)
+    }
+
     fun setInputGainDb(deck: Int, db: Int) {
         if (deck !in inputGainDb.indices) return
         inputGainDb[deck] = db
         NativeEngine.nativeSetInputGain(deck, Math.pow(10.0, db / 20.0).toFloat())
+        settings.putInt(Settings.inputGainDb(deck), db)
     }
 
     private val stateBuf = DoubleArray(NativeEngine.ST_SIZE)
@@ -268,7 +309,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         NativeEngine.nativeInit(44100, NUM_DECKS)
         timecodeFormats = NativeEngine.nativeTimecodeFormats().toList()
             .chunked(2).mapNotNull { if (it.size == 2) it[0] to it[1] else null }
-        NativeEngine.nativeSetTimecodeFormat(timecodeFormat, phono)
+        loadSettings(app)
         refreshLibrary()
         refreshCrates()
         refreshSources()
@@ -281,6 +322,71 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             address = plexPrefs.address,
         )
         viewModelScope.launch(Dispatchers.IO) { refreshOffline() }
+    }
+
+    /**
+     * Restores the saved settings into the ViewModel state and the engine,
+     * then re-opens the last Native Instruments interface if it is attached
+     * and already permitted. Never raises a permission dialog.
+     */
+    private fun loadSettings(app: Application) {
+        val savedFormat = settings.getString(Settings.TIMECODE_FORMAT, timecodeFormat)
+        val savedPhono = settings.getBool(Settings.PHONO, phono)
+        if (NativeEngine.nativeSetTimecodeFormat(savedFormat, savedPhono)) {
+            timecodeFormat = savedFormat
+            phono = savedPhono
+        } else {
+            NativeEngine.nativeSetTimecodeFormat(timecodeFormat, phono)
+        }
+
+        for (d in 0 until NUM_DECKS) {
+            val inPair = settings.getInt(Settings.inputPair(d), deckInputPairs[d])
+            val outPair = settings.getInt(Settings.outputPair(d), deckOutputPairs[d])
+            val swap = settings.getBool(Settings.inputSwap(d), deckInputSwap[d])
+            NativeEngine.nativeSetInputPair(d, inPair)
+            NativeEngine.nativeSetOutputPair(d, outPair)
+            NativeEngine.nativeSetInputSwap(d, swap)
+            deckInputPairs = deckInputPairs.mapIndexed { i, v -> if (i == d) inPair else v }
+            deckOutputPairs = deckOutputPairs.mapIndexed { i, v -> if (i == d) outPair else v }
+            deckInputSwap = deckInputSwap.mapIndexed { i, v -> if (i == d) swap else v }
+        }
+        for (d in inputGainDb.indices) {
+            val db = settings.getInt(Settings.inputGainDb(d), 0)
+            inputGainDb[d] = db
+            NativeEngine.nativeSetInputGain(d, Math.pow(10.0, db / 20.0).toFloat())
+        }
+
+        previewPair = settings.getInt(Settings.PREVIEW_PAIR, previewPair)
+        NativeEngine.nativeSetPreviewPair(previewPair)
+
+        alignmentOverride = settings.getInt(Settings.ALIGNMENT_OVERRIDE, alignmentOverride)
+        outOffsetOverride = settings.getInt(Settings.OUT_OFFSET_OVERRIDE, outOffsetOverride)
+        outQueueDepth = settings.getInt(Settings.OUT_QUEUE_DEPTH, outQueueDepth)
+        sampleRate = settings.getInt(Settings.SAMPLE_RATE, sampleRate)
+        bufferFrames = settings.getInt(Settings.BUFFER_FRAMES, bufferFrames)
+        blockFrames = settings.getInt(Settings.BLOCK_FRAMES, blockFrames)
+
+        libraryView = settings.getBool(Settings.LIBRARY_VIEW, false)
+        zoomSeconds = settings.getInt(Settings.ZOOM_SECONDS, 8).toDouble()
+        savedScrollIndex = settings.getInt(Settings.LIBRARY_SCROLL, 0)
+        facet = settings.getString(Settings.LIBRARY_FACET, facet)
+        drill = settings.getString(Settings.LIBRARY_DRILL, "").ifEmpty { null }
+        sortBy = settings.getString(Settings.LIBRARY_SORT, sortBy)
+        pendingSourceId = settings.getLong(Settings.LIBRARY_SOURCE_ID, -1L)
+        pendingCrateId = settings.getLong(Settings.LIBRARY_CRATE_ID, -1L)
+        // A drilled playlist/collection is only reachable through its crate.
+        if ((facet == "playlist" || facet == "collection") && pendingCrateId < 0) drill = null
+
+        val savedProduct = settings.getInt(Settings.LAST_NI_PRODUCT_ID, -1)
+        if (savedProduct >= 0) {
+            val um = app.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
+            val device = um.deviceList.values.firstOrNull {
+                it.vendorId == UsbAudio.VID_NATIVE_INSTRUMENTS && it.productId == savedProduct
+            }
+            if (device != null && um.hasPermission(device)) {
+                connectNativeInstruments(app, device, sampleRate)
+            }
+        }
     }
 
     // ---- polling --------------------------------------------------------
@@ -338,36 +444,42 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun applyAlignmentOverride(context: Context, mode: Int) {
         alignmentOverride = mode
+        settings.putInt(Settings.ALIGNMENT_OVERRIDE, mode)
         lastNiDevice?.let { connectNativeInstruments(context, it) }
     }
 
     /** Sets the output URB queue depth and re-opens the interface. */
     fun applyOutQueueDepth(context: Context, urbs: Int) {
         outQueueDepth = urbs
+        settings.putInt(Settings.OUT_QUEUE_DEPTH, urbs)
         lastNiDevice?.let { connectNativeInstruments(context, it) }
     }
 
     /** Sets the interface sample rate and re-opens it. */
     fun applySampleRate(context: Context, hz: Int) {
         sampleRate = hz
+        settings.putInt(Settings.SAMPLE_RATE, hz)
         lastNiDevice?.let { connectNativeInstruments(context, it) }
     }
 
     /** Sets the output ring cushion (buffer size) and re-opens. */
     fun applyBufferFrames(context: Context, frames: Int) {
         bufferFrames = frames
+        settings.putInt(Settings.BUFFER_FRAMES, frames)
         lastNiDevice?.let { connectNativeInstruments(context, it) }
     }
 
     /** Sets the engine period and re-opens. */
     fun applyBlockFrames(context: Context, frames: Int) {
         blockFrames = frames
+        settings.putInt(Settings.BLOCK_FRAMES, frames)
         lastNiDevice?.let { connectNativeInstruments(context, it) }
     }
 
     /** Forces the output byte phase and re-opens the interface. */
     fun applyOutOffsetOverride(context: Context, bytes: Int) {
         outOffsetOverride = bytes
+        settings.putInt(Settings.OUT_OFFSET_OVERRIDE, bytes)
         lastNiDevice?.let { connectNativeInstruments(context, it) }
     }
 
@@ -386,6 +498,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 audio = audio.copy(connected = false, error = "USB permission denied")
                 return@requestPermission
             }
+            settings.putInt(Settings.LAST_NI_PRODUCT_ID, device.productId)
             viewModelScope.launch(deviceDispatcher) {
                 // Stop the running stream *before* the old descriptor is
                 // closed. openFd() closes any previous connection, and the
@@ -409,6 +522,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Falls back to Android's own audio stack (built-in, or a class-compliant interface). */
     fun connectAndroidAudio(outId: Int, inId: Int, rate: Int = 48000, statusNote: String? = null) {
+        settings.putInt(Settings.LAST_AAUDIO_OUT, outId)
+        settings.putInt(Settings.LAST_AAUDIO_IN, inId)
         viewModelScope.launch(deviceDispatcher) {
             val ok = NativeEngine.nativeStartAAudio(outId, inId, rate)
             withContext(Dispatchers.Main) {
@@ -446,6 +561,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             if (ok) withContext(Dispatchers.Main) {
                 timecodeFormat = format
                 phono = isPhono
+                settings.putString(Settings.TIMECODE_FORMAT, format)
+                settings.putBool(Settings.PHONO, isPhono)
             }
         }
     }
@@ -453,17 +570,20 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     fun setInputPair(deck: Int, pair: Int) {
         NativeEngine.nativeSetInputPair(deck, pair)
         deckInputPairs = deckInputPairs.mapIndexed { i, v -> if (i == deck) pair else v }
+        settings.putInt(Settings.inputPair(deck), pair)
     }
 
     fun setOutputPair(deck: Int, pair: Int) {
         NativeEngine.nativeSetOutputPair(deck, pair)
         deckOutputPairs = deckOutputPairs.mapIndexed { i, v -> if (i == deck) pair else v }
+        settings.putInt(Settings.outputPair(deck), pair)
     }
 
     /** Fixes a deck that tracks backwards with the cabling as-is. */
     fun setInputSwap(deck: Int, swap: Boolean) {
         NativeEngine.nativeSetInputSwap(deck, swap)
         deckInputSwap = deckInputSwap.mapIndexed { i, v -> if (i == deck) swap else v }
+        settings.putBool(Settings.inputSwap(deck), swap)
     }
 
     /** Ramp diagnostic: hz = 0 selects the sample-index signal. */
@@ -516,8 +636,9 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     private var browseJob: Job? = null
 
     fun refreshLibrary(debounceMs: Long = 0) {
+        saveLibraryState()
         browseJob?.cancel()
-        browseJob = viewModelScope.launch(Dispatchers.IO) {
+        browseJob =viewModelScope.launch(Dispatchers.IO) {
             if (debounceMs > 0) delay(debounceMs)
             val f = facet
             val d = drill
@@ -557,6 +678,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Named `select...`: a `setFacet` would clash with the property's own setter. */
     fun selectFacet(f: String) {
+        pendingCrateId = -1L
         facet = f
         drill = null
         // A synced playlist is only ever reached through its facet, so
@@ -566,6 +688,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openGroup(g: Group) {
+        pendingCrateId = -1L
         drill = g.name
         if (facet == "playlist" || facet == "collection") {
             activeCrate = crates.firstOrNull { it.id == g.id }
@@ -577,6 +700,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun closeGroup() {
+        pendingCrateId = -1L
         drill = null
         if (activeCrate?.kind != Crate.KIND_USER) activeCrate = null
         refreshLibrary()
@@ -589,6 +713,14 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             val list = library.sources()
             withContext(Dispatchers.Main) {
                 sources = list
+                if (pendingSourceId >= 0) {
+                    val saved = list.firstOrNull { it.id == pendingSourceId }
+                    pendingSourceId = -1L
+                    if (saved != null) {
+                        activeSource = saved
+                        refreshLibrary()
+                    }
+                }
                 // A source removed elsewhere must not stay selected.
                 if (activeSource != null && list.none { it.id == activeSource?.id }) {
                     activeSource = null
@@ -599,6 +731,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectSource(source: Source?) {
+        pendingSourceId = -1L
         activeSource = source
         refreshLibrary()
     }
@@ -1076,6 +1209,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     fun routePreview(pair: Int) {
         previewPair = pair
         NativeEngine.nativeSetPreviewPair(pair)
+        settings.putInt(Settings.PREVIEW_PAIR, pair)
         if (pair < 0) stopPreview()
     }
 
@@ -1808,7 +1942,16 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshCrates() {
         viewModelScope.launch(Dispatchers.IO) {
             val list = library.crates()
-            withContext(Dispatchers.Main) { crates = list }
+            withContext(Dispatchers.Main) {
+                crates = list
+                if (pendingCrateId >= 0) {
+                    val saved = list.firstOrNull { it.id == pendingCrateId }
+                    pendingCrateId = -1L
+                    if (saved != null) activeCrate = saved
+                    else if (facet == "playlist" || facet == "collection") drill = null
+                    refreshLibrary()
+                }
+            }
         }
     }
 
@@ -1822,6 +1965,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun selectCrate(crate: Crate?) {
+        pendingCrateId = -1L
         activeCrate = crate
         refreshLibrary()
     }

@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -108,6 +109,8 @@ fun LibraryPane(
     offlineKeys: Set<String>,
     offlineBusy: Boolean,
     onKeepOffline: (List<TrackEntry>) -> Unit,
+    trackListState: LazyListState,
+    groupListState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     val showingGroups = facet != "tracks" && drill == null
@@ -280,7 +283,7 @@ fun LibraryPane(
         }
 
         if (showingGroups) {
-            GroupList(facet, groups, onOpenGroup, Modifier.fillMaxSize())
+            GroupList(facet, groups, onOpenGroup, groupListState, Modifier.fillMaxSize())
             return@Column
         }
 
@@ -314,7 +317,7 @@ fun LibraryPane(
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = trackListState) {
                 items(tracks, key = { it.id }) { t ->
                     TrackRow(
                         track = t,
@@ -420,6 +423,7 @@ private fun GroupList(
     facet: String,
     groups: List<Group>,
     onOpen: (Group) -> Unit,
+    listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier) {
@@ -441,7 +445,7 @@ private fun GroupList(
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.fillMaxSize(), state = listState) {
             // Names repeat across playlists and collections; the index keeps keys unique.
             items(groups.size, key = { i -> "$i/${groups[i].id}/${groups[i].name}" }) { i ->
                 val g = groups[i]

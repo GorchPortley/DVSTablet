@@ -29,7 +29,11 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,8 +98,24 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
     val context = LocalContext.current
     var showSetup by remember { mutableStateOf(false) }
     var showPlex by remember { mutableStateOf(false) }
-    var zoomSeconds by remember { mutableStateOf(8.0) }
-    var libraryView by remember { mutableStateOf(false) }
+    val zoomSeconds = vm.zoomSeconds
+    val libraryView = vm.libraryView
+    // Hoisted here so the scroll position survives MIX <-> LIBRARY.
+    val trackListState = rememberLazyListState()
+    val groupListState = rememberLazyListState()
+    var scrollRestored by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        // Restore the saved row once, as soon as the first list has loaded.
+        snapshotFlow { vm.tracks.size }.first { it > 0 }
+        val want = vm.savedScrollIndex.coerceIn(0, vm.tracks.size - 1)
+        if (want > 0) trackListState.scrollToItem(want)
+        scrollRestored = true
+        snapshotFlow { trackListState.firstVisibleItemIndex }.collect { vm.rememberLibraryScroll(it) }
+    }
+    // A different list (facet, group, source, crate, sort) starts from the top.
+    LaunchedEffect(vm.facet, vm.drill, vm.activeSource?.id, vm.activeCrate?.id, vm.sortBy) {
+        if (scrollRestored) trackListState.scrollToItem(0)
+    }
     var pendingAudioOut by remember { mutableStateOf(0) }
     var pendingAudioInp by remember { mutableStateOf(0) }
 
@@ -189,7 +209,7 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                             else Palette.PanelHigh,
                         )
                         .clickable {
-                            libraryView = wantLibrary
+                            vm.showLibrary(wantLibrary)
                             // Pick up anything dropped on the tablet since
                             // the last look, without a manual re-import.
                             if (wantLibrary) vm.rescanFolders()
@@ -216,7 +236,7 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                             if (zoomSeconds == z) Palette.Accent.copy(alpha = 0.2f)
                             else Palette.PanelHigh,
                         )
-                        .clickable { zoomSeconds = z }
+                        .clickable { vm.selectZoom(z) }
                         .padding(horizontal = 8.dp, vertical = 5.dp),
                 ) {
                     Text(
@@ -319,6 +339,8 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 offlineKeys = vm.offlineKeys,
                 offlineBusy = vm.offlineBusy,
                 onKeepOffline = vm::keepOffline,
+                trackListState = trackListState,
+                groupListState = groupListState,
                 onNudgeGrid = vm::nudgeGrid,
                 onNudgeGridBeats = vm::nudgeGridBeats,
                 onReanalyze = vm::reanalyze,
