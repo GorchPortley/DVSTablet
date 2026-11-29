@@ -104,7 +104,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 49 | [T-041](tickets/T-041-controller-mixer.md) | Internal mixer for controller-only setups | P2 | L | opus | yes | — | TODO |
+| 49 | [T-041](tickets/T-041-controller-mixer.md) | Internal mixer for controller-only setups | P2 | L | opus | yes | — | NEEDS-HW-TEST |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.

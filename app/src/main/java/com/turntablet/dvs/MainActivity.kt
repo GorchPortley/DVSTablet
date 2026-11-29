@@ -55,6 +55,7 @@ import com.turntablet.dvs.ui.SetupSheet
 import com.turntablet.dvs.ui.TurnTabletTheme
 import com.turntablet.dvs.ui.formatTime
 import com.turntablet.dvs.ui.LibraryPane
+import com.turntablet.dvs.ui.MixerPanel
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -257,6 +258,8 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 for (i in 0 until DjViewModel.NUM_DECKS) {
+                    // Internal mixer mode (T-041): the mixer sits between the decks.
+                    if (i == 1 && vm.internalMixer) MixerPanel(vm)
                     DeckPanelFor(vm, i, Modifier.weight(1f))
                 }
             }
@@ -410,6 +413,8 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 inputs = vm.inputEndpoints(context)
             },
             onDismiss = { showSetup = false },
+            internalMixer = vm.internalMixer,
+            onOutputMode = vm::selectOutputMode,
         )
     }
 }

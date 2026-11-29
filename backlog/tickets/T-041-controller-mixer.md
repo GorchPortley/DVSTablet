@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | L | opus | high | yes (an FLX controller, borrowed) | — |
+| NEEDS-HW-TEST | P2 | L | opus | high | yes (an FLX controller, borrowed) | — |
 
 **Decision (Adrian, 2026-11-29):** add a software mixer so a controller with no
 hardware mixer (DDJ-FLX4/FLX6...) can be used on its own. CLAUDE.md rule 4 was
@@ -64,12 +64,22 @@ way to blend two decks.
 - Touch `caiaq.cpp`'s output scheduling (rule 5) or the settled knobs (rule 2).
 
 ## Acceptance
-- [ ] Mixer off: output identical to before (no extra work in render).
-- [ ] Unit/native test of the EQ and fader curves (gain at known settings).
-- [ ] Standard build passes.
+- [x] Mixer off: output identical to before (no extra work in render).
+- [x] Unit/native test of the EQ and fader curves (gain at known settings).
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Setup -> Output mode: Internal mixer. Load two tracks in INT mode through any interface: the mixer panel appears; faders, crossfader and EQ (including kills) work with no clicks.
 2. Push both channels to full with loud tracks: no harsh clipping.
 3. With a DDJ-FLX4 (after T-039): its faders/EQ move the on-screen mixer; audio comes out of the FLX4.
 4. Switch back to Separate outputs with the Audio 8: decks out of their own pairs exactly as before.
+
+## Implementation notes (2026-11-29, opus)
+- Files changed: new `app/src/main/cpp/mixer.{h,cpp}`, `engine.{h,cpp}` (mixer member, `processMixed`, one atomic branch in `process`), `CMakeLists.txt`, `jni_bridge.cpp` + `NativeEngine.kt` (appended mixer block), `DjViewModel.kt` (appended mixer state + `selectOutputMode` / `mixer*` functions), new `ui/MixerPanel.kt`, `MainActivity.kt` (panel between the decks, Setup wiring), `ui/SetupSheet.kt` (OUTPUT MODE section, defaulted params), `README.md`, new `app/src/test/cpp/mixer_test.cpp`.
+- Build: BUILD SUCCESSFUL (assembleRelease; testDebugUnitTest also passes). Host test `mixer_test.cpp` (g++, command in its header): all passed; render cost ~16-24 us per 192-frame block for two decks on desktop x86 (not yet measured on the SM-T510).
+- Deviations from the ticket:
+  - Output mode is held in memory only: the T-016 settings store (`data/Settings.kt`) is not in this tree. Persist `DjViewModel.internalMixer` after merge.
+  - T-039 has not landed: mixer actions are plain ViewModel functions (`mixerFader`, `mixerCrossfader`, `mixerEq(ch, band, knob)`, `mixerTrimDb`, `mixerCue`/`mixerToggleCue`, `mixerMasterDb`, plus `mixerAssign`, `mixerCrossfaderCurve`, `mixerCueMix`). **T-039 must bind them.**
+  - Step 6: the second concurrent AAudio stream to the tablet jack (`setDeviceId`) was not tried - needs the tablet. Without it there is no cue bus on a stereo-only device (FLX4 over Android audio); cue goes to pair 3/4 only when the device has it. Logged in INBOX.
+  - The native test is a host C++ file under `app/src/test/cpp/` (not in the listed files; the acceptance requires a test and the JVM tests cannot load the .so). It is not wired into Gradle.
+  - The engine's "mixer off" loop is textually unchanged; it is now the `else` branch of one relaxed atomic load per block.

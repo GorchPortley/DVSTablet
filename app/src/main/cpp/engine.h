@@ -1,10 +1,12 @@
 // TurnTablet - engine.
 //
 // Owns the decks, their timecode decoders and the audio device, and does
-// the channel routing between them. There is deliberately no mixer: each
-// deck goes straight out of its own stereo pair on the interface so the
-// hardware mixer stays in charge, which is the whole point of using a
-// multi-output DJ interface.
+// the channel routing between them. In the default "Separate outputs" mode
+// there is deliberately no mixer: each deck goes straight out of its own
+// stereo pair on the interface so the hardware mixer stays in charge, which
+// is the whole point of using a multi-output DJ interface. The optional
+// "Internal mixer" mode (mixer.h) is only for controllers with no hardware
+// mixer; with it off, render is exactly the separate-outputs path.
 
 #pragma once
 
@@ -14,6 +16,7 @@
 #include <vector>
 
 #include "audio_io.h"
+#include "mixer.h"
 #include "player.h"
 #include "timecode.h"
 #include "track.h"
@@ -113,7 +116,20 @@ public:
     // audio thread.
     bool writeCapture(const std::string& path);
 
+    // ---- internal mixer (T-041) ------------------------------------------
+    //
+    // Off (the default) is the separate-outputs DVS path, untouched. On,
+    // the decks are summed by mixer_ into a master on pair 0 and a cue bus
+    // on pair 1; the per-deck output pairs are ignored.
+    void setMixerEnabled(bool on) { mixerOn_.store(on, std::memory_order_relaxed); }
+    bool mixerEnabled() const { return mixerOn_.load(std::memory_order_relaxed); }
+    Mixer& mixer() { return mixer_; }
+
 private:
+    // Mixer-mode render of the decks; process() only calls it when on.
+    void processMixed(const float* in, unsigned inChannels, float* out, unsigned outChannels,
+                      unsigned frames);
+
     int clampDeck(int i) const { return (i < 0) ? 0 : (i >= kMaxDecks ? kMaxDecks - 1 : i); }
 
     unsigned sampleRate_ = 44100;
@@ -153,6 +169,11 @@ private:
 
     // Scratch buffers sized at init; never resized on the audio thread.
     std::vector<float> deckIn_, deckOut_;
+
+    // Internal mixer. mixIn_ holds one block per deck, sized at init.
+    Mixer mixer_;
+    std::atomic<bool> mixerOn_{false};
+    std::vector<float> mixIn_;
 };
 
 }  // namespace tt

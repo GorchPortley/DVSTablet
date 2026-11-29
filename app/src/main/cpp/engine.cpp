@@ -35,6 +35,8 @@ void Engine::init(unsigned sampleRate, int numDecks) {
     // Generous headroom so the audio thread never needs to resize.
     deckIn_.assign(8192 * 2, 0.0f);
     deckOut_.assign(8192 * 2, 0.0f);
+    mixIn_.assign(static_cast<size_t>(kMaxDecks) * 8192 * 2, 0.0f);
+    mixer_.init(sampleRate);
 
     setTimecodeFormat(formatName_, phono_);
 }
@@ -66,6 +68,7 @@ bool Engine::startDevice(std::unique_ptr<AudioDevice> dev) {
         preview_.init(sampleRate_);
         preview_.setMode(DeckMode::Internal);
         preview_.setTrack(previewTrack_.get());
+        mixer_.init(sampleRate_);
         setTimecodeFormat(formatName_, phono_);
     }
 
@@ -150,6 +153,9 @@ void Engine::process(const float* in, unsigned inChannels, float* out, unsigned 
         }
     }
 
+    if (mixerOn_.load(std::memory_order_relaxed)) {
+        processMixed(in, inChannels, out, outChannels, frames);
+    } else  // Separate outputs: the DVS path, unchanged.
     for (int d = 0; d < numDecks_; d++) {
         // Feed the timecoder from this deck's input pair, if there is one.
         if (in && inPairs > 0) {
@@ -223,6 +229,37 @@ void Engine::process(const float* in, unsigned inChannels, float* out, unsigned 
             rampCounter_++;
         }
     }
+}
+
+// Internal-mixer render (T-041). Timecode decoding is the same as the
+// separate-outputs path; only where the decks' audio goes differs: each
+// deck renders into its own block and the mixer sums them into master/cue.
+void Engine::processMixed(const float* in, unsigned inChannels, float* out, unsigned outChannels,
+                          unsigned frames) {
+    const unsigned inPairs = inChannels / 2;
+    const float* blocks[kMaxDecks] = {nullptr, nullptr, nullptr, nullptr};
+
+    for (int d = 0; d < numDecks_; d++) {
+        if (in && inPairs > 0) {
+            const unsigned pair = static_cast<unsigned>(inputPair_[d]);
+            if (pair < inPairs) {
+                const unsigned lo = inputSwap_[d] ? 1 : 0;
+                const unsigned hi = inputSwap_[d] ? 0 : 1;
+                const float g = inputGain_[d];
+                for (unsigned f = 0; f < frames; f++) {
+                    deckIn_[f * 2] = in[f * inChannels + pair * 2 + lo] * g;
+                    deckIn_[f * 2 + 1] = in[f * inChannels + pair * 2 + hi] * g;
+                }
+                timecoders_[d].submit(deckIn_.data(), frames);
+            }
+        }
+
+        float* block = mixIn_.data() + static_cast<size_t>(d) * 8192 * 2;
+        decks_[d].collect(block, frames);
+        blocks[d] = block;
+    }
+
+    mixer_.process(blocks, numDecks_, frames, out, outChannels);
 }
 
 void Engine::startCapture(int pair, double seconds) {

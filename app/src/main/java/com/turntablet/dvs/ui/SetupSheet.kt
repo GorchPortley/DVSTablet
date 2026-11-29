@@ -115,6 +115,9 @@ fun SetupSheet(
     onOutputPair: (Int, Int) -> Unit,
     onRefresh: () -> Unit,
     onDismiss: () -> Unit,
+    // T-041 output mode: false = separate outputs (DVS), true = internal mixer.
+    internalMixer: Boolean = false,
+    onOutputMode: (Boolean) -> Unit = {},
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -233,6 +236,20 @@ fun SetupSheet(
                 "Enable when the decks are wired straight in with no preamp",
                 phono,
             ) { onPhonoChange(!phono) }
+
+            // ---- output mode (T-041) ----
+            SectionTitle("OUTPUT MODE")
+            Choice(
+                "Separate outputs (DVS)",
+                "Each deck out of its own pair to a hardware mixer",
+                !internalMixer,
+            ) { onOutputMode(false) }
+            Spacer(Modifier.height(4.dp))
+            Choice(
+                "Internal mixer",
+                "For a controller with no mixer: master on 1/2, cue on 3/4 if the device has it",
+                internalMixer,
+            ) { onOutputMode(true) }
 
             // ---- routing ----
             SectionTitle("CHANNEL ROUTING")
