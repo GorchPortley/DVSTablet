@@ -1986,6 +1986,117 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         decks = decks.mapIndexed { i, d -> if (i == index) transform(d) else d }
     }
 
+    // ---- internal mixer (T-041) -----------------------------------------
+    //
+    // Output mode: false = "Separate outputs (DVS)", each deck on its own
+    // pair (the default); true = "Internal mixer", for controllers with no
+    // hardware mixer. Held in memory only for now: persist it with the
+    // T-016 settings store once that lands.
+    //
+    // The mixer* functions are also the actions a controller map (T-039)
+    // binds to: channel fader, crossfader, EQ x3, trim, cue, master. Channel
+    // index = deck index; EQ band 0 low, 1 mid, 2 high; knobs are 0..1.
+
+    var internalMixer by mutableStateOf(false)
+        private set
+    val mixFader = mutableStateListOf(1f, 1f)
+    val mixTrimDb = mutableStateListOf(0f, 0f)
+    /** Index `ch * 3 + band`; 0.5 is flat. */
+    val mixEq = mutableStateListOf(0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f)
+    val mixCue = mutableStateListOf(false, false)
+    val mixAssign = mutableStateListOf(NativeEngine.MIX_ASSIGN_A, NativeEngine.MIX_ASSIGN_B)
+    var mixCrossfader by mutableStateOf(0.5f)
+        private set
+    /** 0 smooth, 1 sharp cut. */
+    var mixCrossfaderCurve by mutableStateOf(0f)
+        private set
+    var mixMasterDb by mutableStateOf(0f)
+        private set
+    /** 0 cue only .. 1 master only, on output pair 3/4. */
+    var mixCueMix by mutableStateOf(0f)
+        private set
+
+    private fun dbToGain(db: Float): Float = Math.pow(10.0, db / 20.0).toFloat()
+
+    fun selectOutputMode(internal: Boolean) {
+        if (internal) pushMixerState()
+        internalMixer = internal
+        NativeEngine.nativeSetMixerEnabled(internal)
+    }
+
+    private fun pushMixerState() {
+        for (ch in 0 until NUM_DECKS) {
+            NativeEngine.nativeMixerSetFader(ch, mixFader[ch])
+            NativeEngine.nativeMixerSetTrim(ch, dbToGain(mixTrimDb[ch]))
+            for (b in 0 until 3) NativeEngine.nativeMixerSetEq(ch, b, mixEq[ch * 3 + b])
+            NativeEngine.nativeMixerSetCue(ch, mixCue[ch])
+            NativeEngine.nativeMixerSetAssign(ch, mixAssign[ch])
+        }
+        NativeEngine.nativeMixerSetCrossfader(mixCrossfader)
+        NativeEngine.nativeMixerSetCrossfaderCurve(mixCrossfaderCurve)
+        NativeEngine.nativeMixerSetMaster(dbToGain(mixMasterDb))
+        NativeEngine.nativeMixerSetCueMix(mixCueMix)
+    }
+
+    fun mixerFader(ch: Int, pos: Float) {
+        if (ch !in 0 until NUM_DECKS) return
+        mixFader[ch] = pos.coerceIn(0f, 1f)
+        NativeEngine.nativeMixerSetFader(ch, mixFader[ch])
+    }
+
+    /** -12..+12 dB. */
+    fun mixerTrimDb(ch: Int, db: Float) {
+        if (ch !in 0 until NUM_DECKS) return
+        mixTrimDb[ch] = db.coerceIn(-12f, 12f)
+        NativeEngine.nativeMixerSetTrim(ch, dbToGain(mixTrimDb[ch]))
+    }
+
+    fun mixerEq(ch: Int, band: Int, knob: Float) {
+        if (ch !in 0 until NUM_DECKS || band !in 0 until 3) return
+        mixEq[ch * 3 + band] = knob.coerceIn(0f, 1f)
+        NativeEngine.nativeMixerSetEq(ch, band, mixEq[ch * 3 + band])
+    }
+
+    fun mixerCue(ch: Int, on: Boolean) {
+        if (ch !in 0 until NUM_DECKS) return
+        mixCue[ch] = on
+        NativeEngine.nativeMixerSetCue(ch, on)
+    }
+
+    fun mixerToggleCue(ch: Int) {
+        if (ch in 0 until NUM_DECKS) mixerCue(ch, !mixCue[ch])
+    }
+
+    fun mixerAssign(ch: Int, assign: Int) {
+        if (ch !in 0 until NUM_DECKS) return
+        mixAssign[ch] = assign
+        NativeEngine.nativeMixerSetAssign(ch, assign)
+    }
+
+    fun mixerCrossfader(x: Float) {
+        mixCrossfader = x.coerceIn(0f, 1f)
+        NativeEngine.nativeMixerSetCrossfader(mixCrossfader)
+    }
+
+    fun mixerCrossfaderCurve(c: Float) {
+        mixCrossfaderCurve = c.coerceIn(0f, 1f)
+        NativeEngine.nativeMixerSetCrossfaderCurve(mixCrossfaderCurve)
+    }
+
+    /** -24..+6 dB; the bottom of the range is silence. */
+    fun mixerMasterDb(db: Float) {
+        mixMasterDb = db.coerceIn(-24f, 6f)
+        NativeEngine.nativeMixerSetMaster(if (mixMasterDb <= -24f) 0f else dbToGain(mixMasterDb))
+    }
+
+    fun mixerCueMix(m: Float) {
+        mixCueMix = m.coerceIn(0f, 1f)
+        NativeEngine.nativeMixerSetCueMix(mixCueMix)
+    }
+
+    /** Fills [out] (size [NativeEngine.MIX_PEAKS]) with peaks since the last call. */
+    fun mixerTakePeaks(out: FloatArray) = NativeEngine.nativeMixerTakePeaks(out)
+
     override fun onCleared() {
         if (debugHost === this) debugHost = null
         pollJob?.cancel()

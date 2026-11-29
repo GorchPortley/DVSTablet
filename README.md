@@ -4,8 +4,45 @@ A DVS (digital vinyl system) host for Android tablets. Control tracks on
 the tablet with Serato control vinyl through a Native Instruments Audio 8
 DJ — no laptop, no Rekordbox.
 
-There is deliberately **no mixer**. Each deck goes straight out of its own
-stereo pair on the interface so your hardware mixer stays in charge.
+Two output modes (Setup → Output mode):
+
+- **Separate outputs (DVS)** — the default, and the point of the project.
+  There is deliberately **no mixer**: each deck goes straight out of its own
+  stereo pair on the interface so your hardware mixer stays in charge. With
+  this mode selected the engine never touches the mixer code (one atomic
+  flag test per block), so render is the same as before the mixer existed.
+- **Internal mixer** — for a controller with no hardware mixer (DDJ-FLX4,
+  FLX6 and friends), where the faders and EQs are MIDI and the host mixes.
+  Per channel: trim (±12 dB), 3-band EQ (low shelf 100 Hz, mid peak 1 kHz
+  Q 0.7, high shelf 10 kHz; +6 dB at the top, kill (-40 dB) at the bottom),
+  channel fader, PFL cue and crossfader A/thru/B assign; crossfader with a
+  smooth (constant-power) or cut (scratch) curve; master gain into a soft
+  clipper so the sum never wraps. Master goes to output pair 1/2; if the
+  device has a second pair (the Audio 8 DJ does), the cue bus, blended with
+  the master by CUE/MST, goes to pair 3/4. Gains and EQ coefficients are
+  computed on the UI thread and handed to the audio thread through a
+  seqlock it tries once per block; everything ramps across the block, so
+  no zipper noise. Cost: about 16–24 µs per 192-frame block for two decks
+  on a desktop x86 (`app/src/test/cpp/mixer_test.cpp`, which also checks
+  the curves and EQ), i.e. well under 1% of the 4 ms budget there; on the
+  SM-T510's 32-bit A53 cores expect several times that, still a few
+  percent at most — not yet measured on the tablet. The mode is held in
+  memory for now (persisted once the T-016 settings store lands), and the
+  controller map (T-039) binds to the `mixer*` ViewModel functions.
+
+  **Audio out with a DDJ-FLX4.** Pioneer says the FLX4 needs no audio driver
+  on PC/Mac and that a phone connected by USB-C can "supply sound" to it, so
+  its sound card is USB Audio Class compliant
+  ([Pioneer DJ, DDJ-FLX4 product page](https://www.pioneerdj.com/en/product/controller/ddj-flx4/)).
+  The page lists a master RCA out and a headphone out but does not publish
+  the USB channel layout. Android's USB audio support is a UAC1 subset
+  ([AOSP: USB digital audio](https://source.android.com/docs/core/audio/usb)),
+  and TurnTablet's AAudio path opens a stereo stream, so with an FLX4 expect
+  **master only** through Android audio, no cue bus. Sending cue to the
+  tablet's own headphone jack would need a second concurrent AAudio stream
+  pinned with `setDeviceId` plus drift correction between the two clocks;
+  that has not been tried on the SM-T510 yet (needs the hardware), so for
+  now there is no cue bus on a stereo-only device.
 
 ---
 

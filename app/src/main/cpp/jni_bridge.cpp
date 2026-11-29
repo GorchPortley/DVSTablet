@@ -432,4 +432,82 @@ JNIEXPORT jint JNICALL Java_com_turntablet_dvs_NativeEngine_nativeDecodeFile(
     return static_cast<jint>(r);
 }
 
+// ---- internal mixer (T-041) ---------------------------------------------
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetMixerEnabled(JNIEnv*, jobject,
+                                                                                  jboolean on) {
+    g_engine.setMixerEnabled(on == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetTrim(JNIEnv*, jobject,
+                                                                               jint ch, jfloat g) {
+    g_engine.mixer().setTrim(ch, g);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetEq(JNIEnv*, jobject,
+                                                                             jint ch, jint band,
+                                                                             jfloat knob) {
+    g_engine.mixer().setEq(ch, band, knob);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetFader(JNIEnv*, jobject,
+                                                                                jint ch, jfloat pos) {
+    g_engine.mixer().setFader(ch, pos);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetCue(JNIEnv*, jobject,
+                                                                              jint ch, jboolean on) {
+    g_engine.mixer().setCue(ch, on == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetAssign(JNIEnv*, jobject,
+                                                                                 jint ch, jint a) {
+    g_engine.mixer().setAssign(ch, a);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetCrossfader(JNIEnv*,
+                                                                                     jobject,
+                                                                                     jfloat x) {
+    g_engine.mixer().setCrossfader(x);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetCrossfaderCurve(
+    JNIEnv*, jobject, jfloat c) {
+    g_engine.mixer().setCrossfaderCurve(c);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetChannelCurve(JNIEnv*,
+                                                                                       jobject,
+                                                                                       jfloat c) {
+    g_engine.mixer().setChannelCurve(c);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetMaster(JNIEnv*, jobject,
+                                                                                 jfloat g) {
+    g_engine.mixer().setMaster(g);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetCueMix(JNIEnv*, jobject,
+                                                                                 jfloat m) {
+    g_engine.mixer().setCueMix(m);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerSetCueLevel(JNIEnv*,
+                                                                                   jobject,
+                                                                                   jfloat g) {
+    g_engine.mixer().setCueLevel(g);
+}
+
+// Fills up to out.length peaks (channels 0..3, master, cue) and resets them.
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerTakePeaks(JNIEnv* env,
+                                                                                 jobject,
+                                                                                 jfloatArray out) {
+    if (!out) return;
+    float v[tt::Mixer::kChannels + 2] = {};
+    const jsize len = env->GetArrayLength(out);
+    const jsize n = len < tt::Mixer::kChannels + 2 ? len : tt::Mixer::kChannels + 2;
+    g_engine.mixer().takePeaks(v, n);
+    env->SetFloatArrayRegion(out, 0, n, v);
+}
+
 }  // extern "C"

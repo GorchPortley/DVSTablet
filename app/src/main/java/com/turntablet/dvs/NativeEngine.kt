@@ -148,4 +148,37 @@ object NativeEngine {
         waveformPath: String,
         out: DoubleArray,
     ): Boolean
+
+    // ---- internal mixer (T-041) -----------------------------------------
+    // Only used in the "Internal mixer" output mode; off is the separate-
+    // outputs DVS path. Channel = deck index; EQ band 0 low, 1 mid, 2 high.
+
+    const val MIX_ASSIGN_THRU = 0
+    const val MIX_ASSIGN_A = 1
+    const val MIX_ASSIGN_B = 2
+    /** Size of the array [nativeMixerTakePeaks] fills: 4 channels, master, cue. */
+    const val MIX_PEAKS = 6
+    const val MIX_PEAK_MASTER = 4
+    const val MIX_PEAK_CUE = 5
+
+    external fun nativeSetMixerEnabled(on: Boolean)
+    /** Linear gain. */
+    external fun nativeMixerSetTrim(ch: Int, gain: Float)
+    /** Knob 0..1, 0.5 flat, 1 = +6 dB, bottom = kill. */
+    external fun nativeMixerSetEq(ch: Int, band: Int, knob: Float)
+    external fun nativeMixerSetFader(ch: Int, pos: Float)
+    external fun nativeMixerSetCue(ch: Int, on: Boolean)
+    external fun nativeMixerSetAssign(ch: Int, assign: Int)
+    /** 0 = A side, 1 = B side. */
+    external fun nativeMixerSetCrossfader(x: Float)
+    /** 0 smooth (constant power) .. 1 sharp scratch cut. */
+    external fun nativeMixerSetCrossfaderCurve(c: Float)
+    external fun nativeMixerSetChannelCurve(c: Float)
+    /** Linear gain. */
+    external fun nativeMixerSetMaster(gain: Float)
+    /** 0 cue only .. 1 master only, on the cue (pair 2) output. */
+    external fun nativeMixerSetCueMix(m: Float)
+    external fun nativeMixerSetCueLevel(gain: Float)
+    /** Peaks since the last call, linear; resets them. */
+    external fun nativeMixerTakePeaks(out: FloatArray)
 }
