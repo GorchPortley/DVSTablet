@@ -114,6 +114,9 @@ private:
 
     Timecoder* timecoder_ = nullptr;
     Track* track_ = nullptr;
+    // Written by setTrack; snapshot() reads these instead of dereferencing track_.
+    std::atomic<double> durationCache_{0.0};
+    std::atomic<bool> loadedCache_{false};
     std::atomic_flag lock_ = ATOMIC_FLAG_INIT;
 
     double sampleDt_ = 1.0 / 48000.0;

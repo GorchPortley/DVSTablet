@@ -38,6 +38,8 @@ void Player::setTrack(Track* t) {
     while (lock_.test_and_set(std::memory_order_acquire)) {
     }
     track_ = t;
+    durationCache_.store(t ? t->duration() : 0.0, std::memory_order_relaxed);
+    loadedCache_.store(t && t->valid(), std::memory_order_relaxed);
     lock_.clear(std::memory_order_release);
 
     offset_ = position_;  // a freshly loaded track starts where the needle is
@@ -336,8 +338,8 @@ DeckState Player::snapshot() const {
     s.recordPosition = position_;
     s.pitch = pitch_;
     s.playing = playing_;
-    s.duration = track_ ? track_->duration() : 0.0;
-    s.loaded = track_ && track_->valid();
+    s.duration = durationCache_.load(std::memory_order_relaxed);
+    s.loaded = loadedCache_.load(std::memory_order_relaxed);
     s.signalDb = timecoder_ ? timecoder_->signalDb() : -96.0;
     s.locked = timecoder_ && timecoder_->locked() && !timecodeDisconnected_;
     s.bpm = bpm_;

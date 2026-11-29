@@ -231,12 +231,14 @@ JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeLoadTrack(
                                                                                 jobject, jint deck,
                                                                                 jstring pcmPath,
                                                                                 jint rate) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     return g_engine.loadTrack(deck, toStd(env, pcmPath), static_cast<unsigned>(rate)) ? JNI_TRUE
                                                                                      : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeUnloadTrack(JNIEnv*, jobject,
                                                                               jint deck) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     g_engine.unloadTrack(deck);
 }
 
@@ -293,6 +295,7 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeAutoLoop(JNIEn
 
 JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeLoadPreview(
     JNIEnv* env, jobject, jstring pcmPath, jint rate) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     const char* p = env->GetStringUTFChars(pcmPath, nullptr);
     const bool ok = g_engine.loadPreview(p ? p : "", static_cast<unsigned>(rate));
     if (p) env->ReleaseStringUTFChars(pcmPath, p);
@@ -300,6 +303,7 @@ JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeLoadPrevie
 }
 
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeUnloadPreview(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lk(g_lifecycle);
     g_engine.unloadPreview();
 }
 

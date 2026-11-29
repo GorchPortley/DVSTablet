@@ -24,7 +24,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 4 | [T-005](tickets/T-005-rescan-wipes-musical-key.md) | Re-scanning a folder erases imported musical keys | P0 | XS | haiku | no | W-01 | DONE |
 | 5 | [T-003](tickets/T-003-atomic-pcm-decode.md) | Half-decoded track can be loaded/analysed as complete | P0 | S | sonnet | no | W-01 | DONE |
 | 6 | [T-001](tickets/T-001-serialize-audio-device-lifecycle.md) | Serialize audio-device start/stop across threads | P0 | M | sonnet | yes | W-01 | NEEDS-HW-TEST |
-| 7 | [T-004](tickets/T-004-serialize-track-loads-per-deck.md) | Two loads onto one deck can race | P0 | S | sonnet | no | T-001 | TODO |
+| 7 | [T-004](tickets/T-004-serialize-track-loads-per-deck.md) | Two loads onto one deck can race | P0 | S | sonnet | no | T-001 | DONE |
 | 8 | [T-002](tickets/T-002-timecode-format-change-race.md) | Timecode format/phono change while streaming can crash | P0 | M | sonnet | yes | T-001 | NEEDS-HW-TEST |
 
 **Checkpoint A →** `/ship`, then run the hardware tests for T-001 and T-002 (listed in `SHIPPED.md`).
@@ -61,7 +61,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 25 | [T-021](tickets/T-021-library-search-debounce.md) | Library search shows stale results | P2 | S | sonnet | no | W-01 | DONE |
 | 26 | [T-022](tickets/T-022-grid-nudge-race.md) | Rapid grid nudges lost / out of order | P2 | S | sonnet | no | W-01 | DONE |
 | 27 | [T-023](tickets/T-023-tap-tempo-per-deck.md) | Tap tempo state shared between decks | P2 | S | sonnet | no | W-01 | DONE |
-| 28 | [T-018](tickets/T-018-reset-engine-on-viewmodel-clear.md) | Old tracks stay live after back-out and reopen | P2 | XS | haiku | no | T-004 | TODO |
+| 28 | [T-018](tickets/T-018-reset-engine-on-viewmodel-clear.md) | Old tracks stay live after back-out and reopen | P2 | XS | haiku | no | T-004 | DONE |
 | 29 | [T-012](tickets/T-012-rekordbox-anlz-streaming-read.md) | Stop reading whole .EXT files / export.pdb twice | P2 | M | sonnet | no | T-011 | DONE |
 | 30 | [T-013](tickets/T-013-rekordbox-import-error-reporting.md) | rekordbox import hides the real error | P2 | S | sonnet | no | T-012 | DONE |
 | 31 | [T-009](tickets/T-009-first-beat-fold-to-bar.md) | Analyser folds the "1" into a beat, not a bar | P2 | S | sonnet | tab | T-008 | NEEDS-HW-TEST |
