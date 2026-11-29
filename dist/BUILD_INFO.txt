@@ -1,7 +1,7 @@
 TurnTablet 0.45.0 (versionCode 45)
-Built:        2026-11-29 07:28 UTC
-From commit:  bde3247 on feature/plex
-APK SHA-256:  006f12cd1539dc252eec723f707bc0116d7fc032c50e291e71d1f2886dd7a781
+Built:        2026-11-29 08:07 UTC
+From commit:  e8e2714 on feature/plex
+APK SHA-256:  7e112975043ff17391d4c8a899ae64868b6ef71704a973eacb8c8795c419ad8e
 Signing cert: 10ca0850ed88a00366a10d689e0a6604e34422928ee138d4f5f92af47aa8b078
 Tablet key:   yes - installs over the app on the tablet
 
