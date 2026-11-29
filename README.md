@@ -553,8 +553,12 @@ What lands on the stick:
 * audio under `/Contents/<Artist>/<Album>/<file>` - FAT-illegal characters
   become `_`, trailing dots and spaces go, paths stay under 240 characters;
 * one `/PIONEER/USBANLZ/P<3 hex>/<8 hex>/ANLZ0000.DAT` per track, holding the
-  file path (PPTH) and a beat grid (PQTZ) built from our BPM and "1" over the
-  whole track;
+  file path (PPTH), a beat grid (PQTZ) built from our BPM and "1" over the
+  whole track, the preview waveforms (PWAV, PWV2) and our cue slots 1-8 as
+  hot cues A-H (PCOB);
+* an `ANLZ0000.EXT` beside it with the detail waveform (PWV3 mono, PWV5
+  colour: bass red, mids green, treble blue, from our three-band analysis)
+  and the nexus-2 cue list with the cue labels as comments (PCO2);
 * `/PIONEER/rekordbox/export.pdb` with the tracks, artists, albums, genres,
   keys, labels, the colour and column tables a fresh rekordbox export has,
   and one playlist named after the crate, in crate order. All twenty table
@@ -570,7 +574,10 @@ named. Tracks never analysed go without a grid, and the summary counts them.
 The writer (`RekordboxPdbWriter`, `RekordboxAnlzWriter`) is checked by
 round-trip tests through our own reader and by `tools/measure/pdbcheck.py`.
 The fields nobody has decoded yet carry the values kimtore/rex writes, which
-rekordbox accepts. **Not yet tried on a CDJ.** `exportExt.pdb`, which newer
+rekordbox accepts, and in the ANLZ files the fixed values djl-analysis and
+rekordcrate record from real exports. Not written: PVBR (the seek index for
+VBR MP3s), the PWV4 colour preview and PSSI phrases. **Not yet tried on a
+CDJ.** `exportExt.pdb`, which newer
 players (CDJ-3000X, Opus Quad) prefer, is not written; those players are
 untested.
 

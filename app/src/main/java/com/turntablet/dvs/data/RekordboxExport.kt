@@ -28,6 +28,10 @@ object RekordboxExport {
         val track: TrackEntry,
         /** A content:// document or a file:// in the Plex offline store. */
         val source: Uri,
+        /** Our cue slots; slots 0-7 become hot cues A-H. */
+        val cues: List<CuePoint> = emptyList(),
+        /** Loads our three-band analysis waveform, or null if the track was never analysed. */
+        val waveform: () -> Waveform? = { null },
     )
 
     data class Result(
@@ -279,7 +283,14 @@ object RekordboxExport {
                 val beats = RekordboxAnlzWriter.beatGrid(t.bpm, t.firstBeat, duration)
                 if (beats.isEmpty()) noGrid++
                 val anlz = analyzePath(path, takenAnlz)
-                stick.writeBytes(anlz, RekordboxAnlzWriter.writeDat(path, beats))
+                val cues = item.cues.filter { it.index in 0..7 }
+                    .map { RekordboxAnlzWriter.Cue(it.index + 1, it.position, it.label) }
+                val wave = item.waveform()
+                stick.writeBytes(anlz, RekordboxAnlzWriter.writeDat(path, beats, cues, wave, duration))
+                stick.writeBytes(
+                    anlz.removeSuffix(".DAT") + ".EXT",
+                    RekordboxAnlzWriter.writeExt(path, cues, wave, duration),
+                )
 
                 val id = pdbTracks.size + 1
                 pdbTracks.add(

@@ -77,8 +77,11 @@ class RekordboxWriterTest {
         out.mkdirs()
         File(out, "export.pdb").writeBytes(pdb)
         File(out, "ANLZ0000.DAT").writeBytes(
-            RekordboxAnlzWriter.writeDat(tracks[0].filePath, RekordboxAnlzWriter.beatGrid(124.0, 0.3, 30.0)),
+            RekordboxAnlzWriter.writeDat(
+                tracks[0].filePath, RekordboxAnlzWriter.beatGrid(124.0, 0.3, 30.0), cues, waveform(30), 30.0,
+            ),
         )
+        File(out, "ANLZ0000.EXT").writeBytes(RekordboxAnlzWriter.writeExt(tracks[0].filePath, cues, waveform(30), 30.0))
     }
 
     @Test
@@ -128,6 +131,77 @@ class RekordboxWriterTest {
             RekordboxAnlzWriter.writeDat("/x.mp3", RekordboxAnlzWriter.beatGrid(128.0, 0.2, 60.0)),
         )
         assertEquals(0.2, late.firstBeat(128.0), 0.001)
+    }
+
+    private val cues = listOf(
+        RekordboxAnlzWriter.Cue(3, 64.123, "Drop"),
+        RekordboxAnlzWriter.Cue(1, 0.5),
+        RekordboxAnlzWriter.Cue(8, 200.0, "Outro ✓"),
+    )
+
+    private fun waveform(seconds: Int): Waveform {
+        val rate = 44100
+        val bucket = 441  // 100 buckets a second
+        val n = seconds * 100
+        val data = ByteArray(n * 4) { i -> ((i * 37) % 256).toByte() }
+        return Waveform(bucket, rate, data)
+    }
+
+    /** fourcc -> (header length, tag length) for every section in an ANLZ file. */
+    private fun sections(b: ByteArray): List<Triple<String, Int, Int>> {
+        fun u4(p: Int) = ((b[p].toInt() and 0xff) shl 24) or ((b[p + 1].toInt() and 0xff) shl 16) or
+            ((b[p + 2].toInt() and 0xff) shl 8) or (b[p + 3].toInt() and 0xff)
+        val out = ArrayList<Triple<String, Int, Int>>()
+        var pos = u4(4)
+        while (pos + 12 <= b.size) {
+            out.add(Triple(String(b, pos, 4, Charsets.US_ASCII), u4(pos + 4), u4(pos + 8)))
+            pos += u4(pos + 8)
+        }
+        assertEquals("sections must tile the file exactly", b.size, pos)
+        return out
+    }
+
+    @Test
+    fun hotCues_roundTripThroughDatAndExt() {
+        val beats = RekordboxAnlzWriter.beatGrid(128.0, 0.1, 240.0)
+        val dat = RekordboxAnlzWriter.writeDat("/Contents/a.mp3", beats, cues, waveform(240), 240.0)
+        val ext = RekordboxAnlzWriter.writeExt("/Contents/a.mp3", cues, waveform(240), 240.0)
+
+        val fromDat = RekordboxAnlz.parse(dat)
+        assertEquals(beats.size, fromDat.beats.size)
+        assertEquals(listOf(1, 3, 8), fromDat.cues.map { it.hotCue })
+        assertEquals(listOf(0.5, 64.123, 200.0), fromDat.cues.map { it.time })
+        assertTrue(fromDat.cues.all { it.loopEnd == null })
+
+        val fromExt = RekordboxAnlz.parse(ext)
+        assertEquals(listOf(1, 3, 8), fromExt.cues.map { it.hotCue })
+        assertEquals(listOf("", "Drop", "Outro ✓"), fromExt.cues.map { it.comment })
+
+        // The importer streams the .EXT cue lists; that path must agree.
+        val f = File.createTempFile("anlz", ".EXT")
+        try {
+            f.writeBytes(ext)
+            val streamed = java.io.RandomAccessFile(f, "r").use { RekordboxAnlz.parseCues(it.channel) }
+            assertEquals(fromExt.cues, streamed)
+        } finally {
+            f.delete()
+        }
+    }
+
+    @Test
+    fun waveformSections_haveTheSpecifiedShape() {
+        val dat = RekordboxAnlzWriter.writeDat("/a.mp3", emptyList(), emptyList(), waveform(10), 10.0)
+        val ext = RekordboxAnlzWriter.writeExt("/a.mp3", emptyList(), waveform(10), 10.0)
+        val d = sections(dat).associateBy { it.first }
+        assertEquals(listOf("PPTH", "PQTZ", "PWAV", "PWV2", "PCOB", "PCOB"), sections(dat).map { it.first })
+        assertEquals(Pair(0x14, 0x14 + 400), d["PWAV"]!!.let { it.second to it.third })
+        assertEquals(Pair(0x14, 0x14 + 100), d["PWV2"]!!.let { it.second to it.third })
+        val e = sections(ext).associateBy { it.first }
+        assertEquals(listOf("PPTH", "PWV3", "PWV5", "PCO2", "PCO2"), sections(ext).map { it.first })
+        assertEquals(Pair(0x18, 0x18 + 1500), e["PWV3"]!!.let { it.second to it.third })
+        assertEquals(Pair(0x18, 0x18 + 3000), e["PWV5"]!!.let { it.second to it.third })
+        // No analysis: no waveform sections, but the cue lists are still there.
+        assertEquals(listOf("PPTH", "PQTZ", "PCOB", "PCOB"), sections(RekordboxAnlzWriter.writeDat("/a.mp3", emptyList())).map { it.first })
     }
 
     @Test

@@ -2028,10 +2028,15 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 val tracks = library.crateTracks(crate.id)
                 val items = ArrayList<com.turntablet.dvs.data.RekordboxExport.Item>()
                 val notFetched = ArrayList<String>()
+                // Cues and waveform travel to the ANLZ files; the waveform is
+                // loaded only when its track is written.
+                fun item(t: TrackEntry, source: Uri) = com.turntablet.dvs.data.RekordboxExport.Item(
+                    t, source, library.cues(t.id),
+                ) { Waveform.load(cache.waveformFile(t.key)) }
                 for ((i, t) in tracks.withIndex()) {
                     if (!isActive) break
                     if (!t.isPlex) {
-                        items.add(com.turntablet.dvs.data.RekordboxExport.Item(t, Uri.parse(t.uri)))
+                        items.add(item(t, Uri.parse(t.uri)))
                         continue
                     }
                     val dest = plexStore.file(t)
@@ -2044,7 +2049,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                             continue
                         }
                     }
-                    items.add(com.turntablet.dvs.data.RekordboxExport.Item(t, Uri.fromFile(dest)))
+                    items.add(item(t, Uri.fromFile(dest)))
                 }
                 val r = if (!isActive) {
                     com.turntablet.dvs.data.RekordboxExport.Result(cancelled = true)
