@@ -4,6 +4,9 @@
     <!-- The NI interface is driven from userspace over USB host. -->
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
 
+    <!-- USB MIDI controllers (T-039). -->
+    <uses-feature android:name="android.software.midi" android:required="false"/>
+
     <!-- Needed to capture timecode from a class-compliant interface via AAudio. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
