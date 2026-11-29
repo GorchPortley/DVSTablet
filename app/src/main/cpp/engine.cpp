@@ -5,7 +5,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <chrono>
 #include <cstring>
+#include <mutex>
+#include <thread>
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "TurnTablet", __VA_ARGS__)
 
@@ -45,15 +48,40 @@ bool Engine::setTimecodeFormat(const std::string& name, bool phono) {
     const TimecodeDef* def = findTimecodeDef(name);
     if (!def) return false;
 
-    lut_.build(def);
-    formatName_ = name;
-    phono_ = phono;
-
-    for (int i = 0; i < kMaxDecks; i++) {
-        timecoders_[i].init(def, &lut_, sampleRate_, phono);
+    // Serialise setters among themselves (never taken on the audio thread).
+    std::lock_guard<std::mutex> lk(tcMutex_);
+    TimecodeLut* lut = lutFor(def);
+    if (device_) {
+        // Streaming: the audio thread owns the timecoders. Wait (here, not
+        // there) for any earlier hand-off to be consumed before reusing the slot.
+        for (int i = 0; i < 200 && tcPending_.load(std::memory_order_acquire); i++) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (tcPending_.load(std::memory_order_acquire)) return false;
+        formatName_ = name;
+        phono_ = phono;
+        pendingTc_ = {def, lut, phono};
+        tcPending_.store(true, std::memory_order_release);
+    } else {
+        formatName_ = name;
+        phono_ = phono;
+        tcPending_.store(false, std::memory_order_relaxed);
+        for (int i = 0; i < kMaxDecks; i++) {
+            timecoders_[i].init(def, lut, sampleRate_, phono);
+        }
     }
     LOGI("timecode format: %s (phono=%d)", def->desc, phono ? 1 : 0);
     return true;
+}
+
+TimecodeLut* Engine::lutFor(const TimecodeDef* def) {
+    auto it = luts_.find(def);
+    if (it != luts_.end()) return it->second.get();
+    auto lut = std::make_unique<TimecodeLut>();
+    lut->build(def);
+    TimecodeLut* raw = lut.get();
+    luts_[def] = std::move(lut);
+    return raw;
 }
 
 bool Engine::startDevice(std::unique_ptr<AudioDevice> dev) {
@@ -132,6 +160,14 @@ void Engine::unloadTrack(int deck) {
 
 void Engine::process(const float* in, unsigned inChannels, float* out, unsigned outChannels,
                      unsigned frames) {
+    // Timecode format / phono change handed over by setTimecodeFormat: the
+    // timecoders are only re-initialised here while streaming.
+    if (tcPending_.load(std::memory_order_acquire)) {
+        const PendingTc p = pendingTc_;
+        for (int i = 0; i < kMaxDecks; i++) timecoders_[i].init(p.def, p.lut, sampleRate_, p.phono);
+        tcPending_.store(false, std::memory_order_release);
+    }
+
     std::memset(out, 0, sizeof(float) * frames * outChannels);
 
     if (frames * 2 > deckIn_.size()) return;  // should never happen

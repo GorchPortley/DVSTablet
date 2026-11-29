@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P0 | M | sonnet | medium | yes | T-001 |
+| NEEDS-HW-TEST | P0 | M | sonnet | medium | yes | T-001 |
 
 **Files you may touch:** `app/src/main/cpp/engine.cpp`, `app/src/main/cpp/engine.h`, `app/src/main/cpp/timecode.h` (only if a getter is needed).
 
@@ -54,9 +54,9 @@ The phono toggle takes the same path.
 - Add a mutex the audio thread waits on.
 
 ## Acceptance
-- [ ] No code path calls `TimecodeLut::build` on a LUT that a timecoder currently points to.
-- [ ] While a device is running, `Timecoder::init` is only called from `Engine::process`.
-- [ ] Standard build passes.
+- [x] No code path calls `TimecodeLut::build` on a LUT that a timecoder currently points to.
+- [x] While a device is running, `Timecoder::init` is only called from `Engine::process`.
+- [x] Standard build passes.
 
 ## Verify
 - `grep -n "lut_\b\|lutFor\|tcPending_" app/src/main/cpp/engine.*` matches the design above.
@@ -65,3 +65,8 @@ The phono toggle takes the same path.
 1. Audio 8 connected, deck 1 tracking Serato vinyl in ABS.
 2. In Setup switch Control record to a Traktor format, then back to Serato side A, 5 times while the record spins. No crash.
 3. Toggle Phono-level input on/off a few times while spinning. Lock returns within a second each time.
+
+## Implementation notes (2026-11-29, sonnet)
+- Files changed: app/src/main/cpp/engine.cpp, app/src/main/cpp/engine.h
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: added a setter-side mutex and a bounded (200 ms) wait for a previous hand-off to be consumed, returning false if it is not, so a second quick change cannot overwrite pendingTc_ while the audio thread reads it. Premise re-checked against the post-mixer engine: Timecoder::init does not allocate; the tcPending_ check sits at the top of Engine::process, before the mixer branch.
