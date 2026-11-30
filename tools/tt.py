@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 from collections import namedtuple
 
 # --- Constants -------------------------------------------------------------
-ADB = "C:/Users/Adrian/AppData/Local/Android/Sdk/platform-tools/adb.exe"
+ADB = "C:/Users/adria/AppData/Local/Android/Sdk/platform-tools/adb.exe"
 USB_SERIAL = "R52N50ZD57N"
 WIRELESS = "192.168.1.16:5555"
 PKG = "com.turntablet.dvs"

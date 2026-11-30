@@ -3,7 +3,7 @@ hard-coded pixel. Blind taps have twice changed settings by accident in
 this project; every tap here is resolved from a fresh UI dump."""
 import re, subprocess, sys, time
 
-ADB = "C:/Users/Adrian/AppData/Local/Android/Sdk/platform-tools/adb.exe"
+ADB = "C:/Users/adria/AppData/Local/Android/Sdk/platform-tools/adb.exe"
 DEV = "192.168.1.16:5555"
 PKG = "com.turntablet.dvs"
 CAP = "/storage/emulated/0/Android/data/com.turntablet.dvs/files/capture.raw"
