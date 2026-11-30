@@ -9,6 +9,8 @@
 #include <sys/ioctl.h>
 #include <pthread.h>
 #include <sys/resource.h>
+#include <sys/system_properties.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -123,13 +125,21 @@ bool CaiaqDevice::sendCommand(uint8_t cmd, const uint8_t* payload, int len) {
 bool CaiaqDevice::awaitReply(uint8_t wantCmd, uint8_t* out, int outLen, int* actualLen,
                              int timeoutMs) {
     // The device chatters on EP1 (MIDI, control changes), so read until we
-    // see the reply we asked for or run out of patience.
-    const int deadlineSlices = std::max(1, timeoutMs / 50);
-    for (int attempt = 0; attempt < deadlineSlices * 4; attempt++) {
+    // see the reply we asked for or run out of patience. The deadline is
+    // absolute, so chatter and per-read timeouts cannot stretch it.
+    auto nowMs = []() -> int64_t {
+        timespec ts{};
+        clock_gettime(CLOCK_MONOTONIC, &ts);
+        return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
+    };
+    const int64_t deadline = nowMs() + std::max(50, timeoutMs);
+    for (;;) {
+        const int64_t left = deadline - nowMs();
+        if (left <= 0) break;
         usbdevfs_bulktransfer bt{};
         bt.ep = kEpCmdIn;
         bt.len = static_cast<unsigned>(outLen);
-        bt.timeout = 50;
+        bt.timeout = static_cast<unsigned>(std::min<int64_t>(50, std::max<int64_t>(1, left)));
         bt.data = out;
 
         const int r = ioctl(fd_, USBDEVFS_BULK, &bt);
@@ -397,6 +407,11 @@ bool CaiaqDevice::start(AudioCallback* cb) {
     packetCount_.store(0);
     errorCount_.store(0);
     gotAudio_.store(false);
+    threadErrorSet_.store(false, std::memory_order_relaxed);
+    {
+        char prop[PROP_VALUE_MAX] = {};
+        statLog_ = __system_property_get("debug.turntablet.caiaqstat", prop) > 0 && prop[0] == '1';
+    }
     running_.store(true);
     thread_ = std::thread(&CaiaqDevice::streamThread, this);
     return true;
@@ -747,8 +762,12 @@ void CaiaqDevice::streamThread() {
 
     for (int i = 0; i < kNUrbs; i++) {
         if (!submit(inUrbs_[i])) {
-            error_ = std::string("could not start isochronous input: ") + strerror(errno);
-            LOGE("%s", error_.c_str());
+            // error_ belongs to the caller's thread; publish through the
+            // fixed buffer + flag that lastError() checks instead.
+            snprintf(threadError_, sizeof(threadError_), "could not start isochronous input: %s",
+                     strerror(errno));
+            threadErrorSet_.store(true, std::memory_order_release);
+            LOGE("%s", threadError_);
             running_.store(false);
             break;
         }
@@ -792,7 +811,10 @@ void CaiaqDevice::streamThread() {
         // Periodic dump so the stream can be measured from logcat without
         // anyone having to open the setup sheet on the tablet - reaching in
         // through the UI blind has changed settings by accident before.
-        {
+        // Off by default so release builds do not write to logd from this
+        // thread; `adb shell setprop debug.turntablet.caiaqstat 1` before
+        // starting the device turns it on. The counters run either way.
+        if (statLog_) {
             timespec now{};
             clock_gettime(CLOCK_MONOTONIC, &now);
             if (lastLogSec_ == 0) lastLogSec_ = now.tv_sec;

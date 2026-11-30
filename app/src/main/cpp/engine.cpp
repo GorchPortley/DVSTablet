@@ -90,24 +90,37 @@ bool Engine::startDevice(std::unique_ptr<AudioDevice> dev) {
     if (!dev) return false;
 
     // The device may have negotiated a different rate than we asked for.
-    if (dev->sampleRate() != sampleRate_) {
-        sampleRate_ = dev->sampleRate();
+    auto adoptDeviceRate = [this](unsigned rate) {
+        sampleRate_ = rate;
         for (int i = 0; i < kMaxDecks; i++) decks_[i].init(sampleRate_);
         preview_.init(sampleRate_);
         preview_.setMode(DeckMode::Internal);
         preview_.setTrack(previewTrack_.get());
         mixer_.init(sampleRate_);
         setTimecodeFormat(formatName_, phono_);
-    }
+    };
+    if (dev->sampleRate() != sampleRate_) adoptDeviceRate(dev->sampleRate());
 
     device_ = std::move(dev);
-    if (!device_->start(this)) {
-        // Keep the reason: the device is destroyed below, and callers read
-        // the error after we return.
-        const char* why = device_->lastError();
-        lastStartError_ = why ? why : "";
-        device_.reset();
-        return false;
+    // AAudio only learns the negotiated rate when start() opens the stream.
+    // If it differs, stop, re-init at that rate, and start again so the
+    // callback never runs against the old rate for long.
+    for (int attempt = 0; attempt < 2; attempt++) {
+        if (!device_->start(this)) {
+            // Keep the reason: the device is destroyed below, and callers read
+            // the error after we return.
+            const char* why = device_->lastError();
+            lastStartError_ = why ? why : "";
+            device_.reset();
+            return false;
+        }
+        if (device_->sampleRate() == sampleRate_ || attempt == 1) break;
+        device_->stop();
+        // Detach while re-initialising so setTimecodeFormat takes its
+        // not-streaming path instead of a hand-off nobody would consume.
+        std::unique_ptr<AudioDevice> held = std::move(device_);
+        adoptDeviceRate(held->sampleRate());
+        device_ = std::move(held);
     }
     return true;
 }

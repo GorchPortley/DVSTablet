@@ -111,6 +111,7 @@ private:
     static constexpr double kSyncRc = 0.05;       // decay to 1.0 with no timecode
     static constexpr double kSkipThreshold = 0.125; // seconds; beyond this, jump
     static constexpr double kVolumeRamp = 7.0 / 8.0;
+    static constexpr double kMaxSyncPitch = 4.0;  // clamp on the retarget correction
 
     Timecoder* timecoder_ = nullptr;
     Track* track_ = nullptr;

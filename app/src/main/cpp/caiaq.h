@@ -165,7 +165,9 @@ public:
     unsigned outputChannels() const override { return nStreams_ * 2; }
 
     const char* name() const override { return name_.c_str(); }
-    const char* lastError() const override { return error_.c_str(); }
+    const char* lastError() const override {
+        return threadErrorSet_.load(std::memory_order_acquire) ? threadError_ : error_.c_str();
+    }
 
     const CaiaqSpec& spec() const { return spec_; }
 
@@ -310,7 +312,11 @@ private:
 
     CaiaqSpec spec_{};
     std::string name_ = "NI caiaq";
-    std::string error_;
+    std::string error_;  // written only by the caller's thread (open/start)
+    // Errors raised on the USB thread: written once, then the flag is set.
+    char threadError_[128] = {};
+    std::atomic<bool> threadErrorSet_{false};
+    bool statLog_ = false;  // periodic caiaqstat dump; set in start()
 
     AudioCallback* cb_ = nullptr;
     std::thread thread_;
