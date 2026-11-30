@@ -1453,6 +1453,22 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     fun recue(deckIndex: Int) = NativeEngine.nativeCueTo(deckIndex, 0.0)
 
+    /** Pending manual LOOP IN position per deck (-1 = none). */
+    var loopMarks by mutableStateOf(List(NUM_DECKS) { -1.0 })
+
+    fun manualLoopIn(deckIndex: Int) {
+        loopMarks = loopMarks.toMutableList().also { it[deckIndex] = decks[deckIndex].position }
+    }
+
+    /** OUT closes the loop at the current position; while looping it exits. */
+    fun manualLoopOut(deckIndex: Int) {
+        val d = decks[deckIndex]
+        if (d.loopEnabled) { NativeEngine.nativeClearLoop(deckIndex); return }
+        val inPos = loopMarks[deckIndex]
+        if (inPos < 0 || d.position - inPos < 0.02) return
+        NativeEngine.nativeSetLoop(deckIndex, inPos, d.position)
+    }
+
     fun autoLoop(deckIndex: Int, beats: Double) = NativeEngine.nativeAutoLoop(deckIndex, beats)
     fun clearLoop(deckIndex: Int) = NativeEngine.nativeClearLoop(deckIndex)
     fun setLoopEnabled(deckIndex: Int, on: Boolean) =
