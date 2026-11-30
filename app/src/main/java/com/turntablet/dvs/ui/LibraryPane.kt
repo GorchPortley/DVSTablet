@@ -101,8 +101,8 @@ fun LibraryPane(
     artDir: File,
     artGeneration: Int,
     previewTrack: TrackEntry?,
-    previewPlaying: Boolean,
-    previewPosition: Double,
+    previewPlaying: () -> Boolean,
+    previewPosition: () -> Double,
     previewDuration: Double,
     previewEnabled: Boolean,
     onPreview: (TrackEntry) -> Unit,
@@ -119,6 +119,17 @@ fun LibraryPane(
     offlineKeys: Set<String>,
     offlineBusy: Boolean,
     onKeepOffline: (List<TrackEntry>) -> Unit,
+    onRemoveOffline: (TrackEntry) -> Unit,
+    /** ON TABLET filter and multi-select (T-047). */
+    onTablet: Boolean,
+    onToggleOnTablet: () -> Unit,
+    selectMode: Boolean,
+    onToggleSelectMode: () -> Unit,
+    selection: List<TrackEntry>,
+    selectedGroups: Set<String>,
+    onToggleTrack: (TrackEntry) -> Unit,
+    onToggleGroup: (Group) -> Unit,
+    onAddSelectionToCrate: (Crate?, String) -> Unit,
     /** rekordbox USB export of the crate in view (T-036); tapping while busy stops it. */
     exportBusy: Boolean = false,
     onExportUsb: () -> Unit = {},
@@ -198,6 +209,10 @@ fun LibraryPane(
                 }
 
             Spacer(Modifier.width(4.dp))
+            ToolbarButton(if (onTablet) "ON TABLET \u2713" else "ON TABLET", onToggleOnTablet)
+            Spacer(Modifier.width(4.dp))
+            ToolbarButton(if (selectMode) "SELECT \u2713" else "SELECT", onToggleSelectMode)
+            Spacer(Modifier.width(4.dp))
             ToolbarButton("+ FOLDER", onAddFolder)
             Spacer(Modifier.width(4.dp))
             ToolbarButton("+ REKORDBOX USB", onAddRekordbox)
@@ -246,8 +261,8 @@ fun LibraryPane(
         if (previewTrack != null) {
             PreviewBar(
                 track = previewTrack,
-                playing = previewPlaying,
-                position = previewPosition,
+                playingNow = previewPlaying,
+                positionNow = previewPosition,
                 duration = previewDuration,
                 onToggle = onTogglePreview,
                 onStop = onStopPreview,
@@ -286,10 +301,26 @@ fun LibraryPane(
             onDeleteCrate = onDeleteCrate,
         )
 
+        if (selectMode) {
+            SelectionBar(
+                selection = selection,
+                crates = crates.filter { it.kind == Crate.KIND_USER },
+                offlineKeys = offlineKeys,
+                offlineBusy = offlineBusy,
+                onAddToCrate = onAddSelectionToCrate,
+                onKeepOffline = onKeepOffline,
+                onDone = onToggleSelectMode,
+            )
+        }
+
         // ---- selected track editor ----
-        if (selected != null) {
+        if (selected != null && !selectMode) {
             TrackEditBar(
                 track = selected,
+                offline = if (selected.isPlex) selected.key in offlineKeys else null,
+                offlineBusy = offlineBusy,
+                onKeepOffline = onKeepOffline,
+                onRemoveOffline = onRemoveOffline,
                 onSetBpm = onSetBpm,
                 onGridHere = onGridHere,
                 onNudgeGrid = onNudgeGrid,
@@ -304,7 +335,7 @@ fun LibraryPane(
         }
 
         if (showingGroups) {
-            GroupList(facet, groups, onOpenGroup, groupListState, Modifier.fillMaxSize())
+            GroupList(facet, groups, if (selectMode) onToggleGroup else onOpenGroup, selectMode, selectedGroups, groupListState, Modifier.fillMaxSize())
             return@Column
         }
 
@@ -351,12 +382,14 @@ fun LibraryPane(
                     TrackRow(
                         track = t,
                         isSelected = selected?.id == t.id,
+                        selectMode = selectMode,
+                        ticked = selectMode && selection.any { it.id == t.id },
                         offline = if (t.isPlex) t.key in offlineKeys else null,
                         artDir = artDir,
                     artGeneration = artGeneration,
                     previewEnabled = previewEnabled,
                     onPreview = { onPreview(t) },
-                    onSelect = { onSelect(t) },
+                    onSelect = { if (selectMode) onToggleTrack(t) else onSelect(t) },
                         onLoad = { deck -> onLoad(deck, t) },
                     )
                 }
@@ -454,6 +487,8 @@ private fun GroupList(
     facet: String,
     groups: List<Group>,
     onOpen: (Group) -> Unit,
+    selectMode: Boolean,
+    selectedGroups: Set<String>,
     listState: LazyListState,
     modifier: Modifier = Modifier,
 ) {
@@ -490,6 +525,14 @@ private fun GroupList(
                         .padding(horizontal = 10.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    if (selectMode) {
+                        Text(
+                            if ("${g.id}/${g.name}" in selectedGroups) "\u2611" else "\u2610",
+                            color = Palette.Accent,
+                            fontSize = 14.sp,
+                            modifier = Modifier.width(24.dp),
+                        )
+                    }
                     Text(
                         g.name,
                         Modifier.weight(1f),
@@ -618,6 +661,13 @@ private fun SourceBar(
 ) {
     if (sources.isEmpty()) return
     var confirming by remember { mutableStateOf<Long?>(null) }
+    // A stale SURE? must not turn a later stray tap into a delete.
+    androidx.compose.runtime.LaunchedEffect(confirming) {
+        if (confirming != null) {
+            kotlinx.coroutines.delay(3000)
+            confirming = null
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -774,13 +824,17 @@ private fun Cover(
 @Composable
 private fun PreviewBar(
     track: TrackEntry,
-    playing: Boolean,
-    position: Double,
+    // Providers: the position moves ~30x/s, so it is read here and only
+    // this bar recomposes, not the screen that hosts the library.
+    playingNow: () -> Boolean,
+    positionNow: () -> Double,
     duration: Double,
     onToggle: () -> Unit,
     onStop: () -> Unit,
     onSeek: (Double) -> Unit,
 ) {
+    val playing = playingNow()
+    val position = positionNow()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -834,6 +888,88 @@ private fun PreviewBar(
     }
 }
 
+/** Multi-select bar: file the ticked tracks into a crate, or fetch them offline. */
+@Composable
+private fun SelectionBar(
+    selection: List<TrackEntry>,
+    crates: List<Crate>,
+    offlineKeys: Set<String>,
+    offlineBusy: Boolean,
+    onAddToCrate: (Crate?, String) -> Unit,
+    onKeepOffline: (List<TrackEntry>) -> Unit,
+    onDone: () -> Unit,
+) {
+    var naming by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    val toFetch = selection.filter { it.isPlex && it.key !in offlineKeys }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Palette.PanelHigh)
+            .padding(horizontal = 10.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("${selection.size} selected", color = Palette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(10.dp))
+        Text("ADD TO", color = Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.width(6.dp))
+        LazyRow(
+            modifier = Modifier.weight(1f),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            items(crates, key = { it.id }) { c ->
+                ToolbarButton(c.name) { if (selection.isNotEmpty()) onAddToCrate(c, "") }
+            }
+        }
+        Spacer(Modifier.width(6.dp))
+        if (naming) {
+            Box(
+                modifier = Modifier
+                    .width(150.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Palette.Background)
+                    .border(1.dp, Palette.Accent, RoundedCornerShape(5.dp))
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                BasicTextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    textStyle = TextStyle(color = Palette.Text, fontSize = 12.sp),
+                    cursorBrush = SolidColor(Palette.Accent),
+                    modifier = Modifier.fillMaxWidth(),
+                    decorationBox = { inner ->
+                        if (newName.isEmpty()) Text("Crate name\u2026", color = Palette.TextDim, fontSize = 12.sp)
+                        inner()
+                    },
+                )
+            }
+            Spacer(Modifier.width(4.dp))
+            ToolbarButton("SAVE") {
+                if (newName.isNotBlank() && selection.isNotEmpty()) {
+                    onAddToCrate(null, newName)
+                    newName = ""
+                    naming = false
+                }
+            }
+        } else {
+            ToolbarButton("+ NEW") { naming = true }
+        }
+        Spacer(Modifier.width(4.dp))
+        if (offlineBusy) {
+            ToolbarButton("STOP FETCH") { onKeepOffline(emptyList()) }
+            Spacer(Modifier.width(4.dp))
+        } else if (toFetch.isNotEmpty()) {
+            ToolbarButton("KEEP OFFLINE (${toFetch.size})") { onKeepOffline(toFetch) }
+            Spacer(Modifier.width(4.dp))
+        }
+        ToolbarButton("DONE", onDone)
+    }
+}
+
 /** Crate strip: filter the list, and file the selected track away. */
 @Composable
 private fun CrateBar(
@@ -846,6 +982,12 @@ private fun CrateBar(
     onDeleteCrate: (Crate) -> Unit,
 ) {
     var confirmingDelete by remember { mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.LaunchedEffect(confirmingDelete) {
+        if (confirmingDelete != null) {
+            kotlinx.coroutines.delay(3000)
+            confirmingDelete = null
+        }
+    }
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
 
@@ -997,6 +1139,11 @@ private fun CrateChip(
 @Composable
 private fun TrackEditBar(
     track: TrackEntry,
+    /** null for a local file; for a Plex track, whether its file is on the tablet. */
+    offline: Boolean?,
+    offlineBusy: Boolean,
+    onKeepOffline: (List<TrackEntry>) -> Unit,
+    onRemoveOffline: (TrackEntry) -> Unit,
     onSetBpm: (TrackEntry, Double) -> Unit,
     onGridHere: (Int) -> Unit,
     onNudgeGrid: (TrackEntry, Double) -> Unit,
@@ -1047,6 +1194,16 @@ private fun TrackEditBar(
                 color = if (track.analyzed) Palette.TextDim else Palette.Warn,
                 fontSize = 9.sp,
             )
+            if (offline != null) {
+                Spacer(Modifier.height(3.dp))
+                if (offlineBusy) {
+                    ToolbarButton("STOP FETCH") { onKeepOffline(emptyList()) }
+                } else if (offline) {
+                    ToolbarButton("REMOVE OFFLINE") { onRemoveOffline(track) }
+                } else {
+                    ToolbarButton("KEEP OFFLINE") { onKeepOffline(listOf(track)) }
+                }
+            }
         }
 
         Text(
@@ -1163,6 +1320,8 @@ private fun ToolbarButton(label: String, onClick: () -> Unit) {
 private fun TrackRow(
     track: TrackEntry,
     isSelected: Boolean,
+    selectMode: Boolean,
+    ticked: Boolean,
     /** null for a local file; for a Plex track, whether its file is on the tablet. */
     offline: Boolean?,
     artDir: File,
@@ -1175,11 +1334,19 @@ private fun TrackRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (isSelected) Palette.PanelHigh else Palette.Panel)
+            .background(if (isSelected || ticked) Palette.PanelHigh else Palette.Panel)
             .clickable { onSelect() }
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (selectMode) {
+            Text(
+                if (ticked) "\u2611" else "\u2610",
+                color = Palette.Accent,
+                fontSize = 14.sp,
+                modifier = Modifier.width(24.dp),
+            )
+        }
         Cover(artDir, track.key, artGeneration, 28.dp)
         Spacer(Modifier.width(8.dp))
         Row(Modifier.weight(3f), verticalAlignment = Alignment.CenterVertically) {
@@ -1256,7 +1423,7 @@ private fun TrackRow(
         }
         Spacer(Modifier.width(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.width(96.dp)) {
-            for (d in 0 until 2) {
+            for (d in 0 until (if (selectMode) 0 else 2)) {
                 Box(
                     modifier = Modifier
                         .weight(1f)

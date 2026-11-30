@@ -316,6 +316,8 @@ class Library(context: Context) {
         /** One of [groupColumns]' keys, with [value], to show a single artist, label... */
         field: String? = null,
         value: String? = null,
+        /** When set, Plex tracks whose key is not in it are left out (the ON TABLET view). */
+        onTablet: Set<String>? = null,
     ): List<TrackEntry> {
         val order = when (sort) {
             // A synced playlist was put in an order on purpose; keep it.
@@ -354,10 +356,11 @@ class Library(context: Context) {
         }
         // The crate argument binds inside the JOIN, so it has to come first.
         val ordered = if (crateId != null) listOf(args.removeAt(args.size - 1)) + args else args
-        return query(
+        val rows = query(
             "SELECT t.* FROM tracks t $join WHERE 1=1$where ORDER BY $order",
             ordered.toTypedArray(),
         )
+        return if (onTablet == null) rows else rows.filter { !it.isPlex || it.key in onTablet }
     }
 
     /**
@@ -365,7 +368,12 @@ class Library(context: Context) {
      * browsing by artist, album, label or genre. Tracks with nothing in that
      * column are left out rather than gathered under an empty name.
      */
-    fun groups(field: String, term: String = "", sourceId: Long? = null): List<Group> {
+    fun groups(
+        field: String,
+        term: String = "",
+        sourceId: Long? = null,
+        onTablet: Set<String>? = null,
+    ): List<Group> {
         val col = groupColumns[field] ?: return emptyList()
         val where = StringBuilder("$col != ''")
         val args = mutableListOf<String>()
@@ -378,6 +386,24 @@ class Library(context: Context) {
             args.add(sourceId.toString())
         }
         val out = mutableListOf<Group>()
+        if (onTablet != null) {
+            // Counts must reflect the filter, which SQL cannot see: count here.
+            val counts = LinkedHashMap<String, Pair<String, Int>>()
+            db.rawQuery(
+                "SELECT $col, uri, key FROM tracks WHERE $where ORDER BY $col COLLATE NOCASE",
+                args.toTypedArray(),
+            ).use { c ->
+                while (c.moveToNext()) {
+                    if (c.getString(1).startsWith("plex://") && c.getString(2) !in onTablet) continue
+                    val name = c.getString(0)
+                    val k = name.lowercase()
+                    val old = counts[k]
+                    counts[k] = (old?.first ?: name) to ((old?.second ?: 0) + 1)
+                }
+            }
+            counts.values.forEach { out.add(Group(it.first, it.second)) }
+            return out
+        }
         db.rawQuery(
             "SELECT $col, COUNT(*) FROM tracks WHERE $where " +
                 "GROUP BY $col COLLATE NOCASE ORDER BY $col COLLATE NOCASE",
@@ -535,6 +561,34 @@ class Library(context: Context) {
             "INSERT OR IGNORE INTO crate_tracks(crate_id, track_id, sort) VALUES(?,?,?)",
             arrayOf<Any>(crateId, trackId, sort),
         )
+    }
+
+    /** Adds several tracks in one transaction, keeping their order in the crate. */
+    fun addToCrate(crateId: Long, trackIds: List<Long>) {
+        val base = System.currentTimeMillis()
+        db.beginTransaction()
+        try {
+            trackIds.forEachIndexed { i, id -> addToCrate(crateId, id, base + i) }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Per crate: how many of its tracks are on the tablet (local, or Plex held in [keys]). */
+    fun crateCountsOnTablet(keys: Set<String>): Map<Long, Int> {
+        val out = HashMap<Long, Int>()
+        db.rawQuery(
+            "SELECT ct.crate_id, t.uri, t.key FROM crate_tracks ct JOIN tracks t ON t.id = ct.track_id",
+            emptyArray(),
+        ).use { c ->
+            while (c.moveToNext()) {
+                if (c.getString(1).startsWith("plex://") && c.getString(2) !in keys) continue
+                val id = c.getLong(0)
+                out[id] = (out[id] ?: 0) + 1
+            }
+        }
+        return out
     }
 
     fun removeFromCrate(crateId: Long, trackId: Long) {

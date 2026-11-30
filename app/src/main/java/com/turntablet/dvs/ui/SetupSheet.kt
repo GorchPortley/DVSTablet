@@ -202,6 +202,9 @@ fun SetupSheet(
 
             // ---- Android audio ----
             SectionTitle("ANDROID AUDIO (class-compliant or built-in)")
+            // Each pick keeps the other half of the pair instead of resetting it.
+            var pickedOut by remember { mutableStateOf<Int?>(null) }
+            var pickedIn by remember { mutableStateOf<Int?>(null) }
             Text(
                 "Output",
                 color = Palette.TextDim,
@@ -210,7 +213,10 @@ fun SetupSheet(
                 modifier = Modifier.padding(bottom = 4.dp),
             )
             outputs.take(6).forEach { o ->
-                Choice(o.name, "id ${o.id}", false) { onConnectAndroid(o.id, -1) }
+                Choice(o.name, "id ${o.id}", false) {
+                    pickedOut = o.id
+                    onConnectAndroid(o.id, pickedIn ?: -1)
+                }
                 Spacer(Modifier.height(4.dp))
             }
             Spacer(Modifier.height(6.dp))
@@ -223,7 +229,8 @@ fun SetupSheet(
             )
             inputs.take(6).forEach { i ->
                 Choice(i.name, "id ${i.id}", false) {
-                    onConnectAndroid(outputs.firstOrNull()?.id ?: 0, i.id)
+                    pickedIn = i.id
+                    onConnectAndroid(pickedOut ?: outputs.firstOrNull()?.id ?: 0, i.id)
                 }
                 Spacer(Modifier.height(4.dp))
             }

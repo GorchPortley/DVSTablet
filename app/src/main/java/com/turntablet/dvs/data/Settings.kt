@@ -30,6 +30,7 @@ class Settings(context: Context) {
         const val LIBRARY_SOURCE_ID = "library_source_id"
         const val LIBRARY_CRATE_ID = "library_crate_id"
         const val LIBRARY_SORT = "library_sort"
+        const val LIBRARY_ON_TABLET = "library_on_tablet"
         const val LIBRARY_SCROLL = "library_scroll"
         const val LIBRARY_VIEW = "library_view"
         const val ZOOM_SECONDS = "zoom_seconds"

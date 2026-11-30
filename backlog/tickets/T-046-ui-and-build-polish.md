@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P3 | M | sonnet | low | tab | T-047 |
+| NEEDS-HW-TEST | P3 | M | sonnet | low | tab | T-047 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/SetupSheet.kt`,
 `app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt` (confirm timeouts only),
@@ -24,9 +24,14 @@
 - Touch the audio engine or the library features T-047 adds.
 
 ## Acceptance
-- [ ] Items done; standard build passes.
+- [x] Items done; standard build passes.
 
 ## Hardware test (Adrian)
 1. Setup: pick an Android-audio input; the output stays as chosen.
 2. Tap a crate's x once, wait 5 s, tap again: it asks again instead of deleting.
 3. The app has an icon in the launcher.
+
+## Implementation notes (2026-11-29, Opus 5.5)
+- All 8 premises confirmed and fixed. Files: SetupSheet.kt, LibraryPane.kt, MainActivity.kt, DjViewModel.kt, audio/Devices.kt, AndroidManifest.xml, res/ (adaptive vector icon), build.gradle.kts (debug suffix).
+- Deviations: `formatTime` lives in ui/DeckPanel.kt (not in the file list), edited there only. Item 4 also needed LibraryPane's preview params turned into providers (`() -> Boolean/Double`) read inside PreviewBar.
+- Build: BUILD SUCCESSFUL (tools/build.ps1).

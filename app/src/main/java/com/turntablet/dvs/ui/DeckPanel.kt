@@ -43,7 +43,16 @@ fun formatTime(seconds: Double): String {
     if (!seconds.isFinite()) return "--:--"
     val neg = seconds < 0
     val s = abs(seconds).toInt()
-    return "%s%d:%02d".format(if (neg) "-" else "", s / 60, s % 60)
+    // Built by hand: this runs ~800x/s across both decks and String.format
+    // parses its pattern and allocates a Formatter every call.
+    val sec = s % 60
+    return buildString(8) {
+        if (neg) append('-')
+        append(s / 60)
+        append(':')
+        if (sec < 10) append('0')
+        append(sec)
+    }
 }
 
 @Composable

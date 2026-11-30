@@ -84,8 +84,10 @@ object UsbAudio {
     const val VID_PIONEER = 0x08e4
 
     /** Connections are held here so the descriptor stays valid while streaming. */
+    @Volatile
     private var connection: UsbDeviceConnection? = null
     /** UsbDevice.deviceName of [connection], so the probe can tell a live device. */
+    @Volatile
     private var connectedName: String? = null
 
     /** Every Pioneer device attached; the label comes from the native table when it knows it. */
