@@ -4,7 +4,7 @@ this project; every tap here is resolved from a fresh UI dump."""
 import re, subprocess, sys, time
 
 ADB = "C:/Users/adria/AppData/Local/Android/Sdk/platform-tools/adb.exe"
-DEV = "192.168.1.16:5555"
+DEV = "6000387K2475002305"  # onn 12 Tablet Pro over USB; wireless is 192.168.0.58:5555
 PKG = "com.turntablet.dvs"
 CAP = "/storage/emulated/0/Android/data/com.turntablet.dvs/files/capture.raw"
 

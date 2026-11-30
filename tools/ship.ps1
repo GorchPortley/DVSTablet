@@ -124,9 +124,9 @@ $prefix = if ($logText.Length -gt 0 -and -not $logText.EndsWith("`n")) { $nl } e
 
 # 6. Optional install. A failure here is reported but does not fail the ship.
 if ($Install) {
-    $adb = 'C:\Users\Adrian\AppData\Local\Android\Sdk\platform-tools\adb.exe'
-    $usbSerial = 'R52N50ZD57N'
-    $wifiSerial = '192.168.1.16:5555'
+    $adb = 'C:\Users\adria\AppData\Local\Android\Sdk\platform-tools\adb.exe'
+    $usbSerial = '6000387K2475002305'
+    $wifiSerial = '192.168.0.58:5555'
     try {
         if (-not (Test-Path -LiteralPath $adb)) { throw "adb not found at $adb" }
         $devices = & $adb devices

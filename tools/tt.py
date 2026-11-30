@@ -20,8 +20,9 @@ from collections import namedtuple
 
 # --- Constants -------------------------------------------------------------
 ADB = "C:/Users/adria/AppData/Local/Android/Sdk/platform-tools/adb.exe"
-USB_SERIAL = "R52N50ZD57N"
-WIRELESS = "192.168.1.16:5555"
+# onn 12 Tablet Pro first (current tablet), then the old Galaxy Tab A SM-T510.
+USB_SERIALS = ("6000387K2475002305", "R52N50ZD57N")
+WIRELESS = "192.168.0.58:5555"  # onn tablet on DHCP; re-check with `ip addr` if it moves
 PKG = "com.turntablet.dvs"
 CAPTURE_PATH = "/storage/emulated/0/Android/data/com.turntablet.dvs/files/capture.raw"
 LOG_TAG = "TurnTablet"
@@ -82,9 +83,10 @@ def device():
     if _device:
         return _device
     states = list_devices()
-    if states.get(USB_SERIAL) == "device":
-        _device = (USB_SERIAL, True)
-        return _device
+    for usb in USB_SERIALS:
+        if states.get(usb) == "device":
+            _device = (usb, True)
+            return _device
     if states.get(WIRELESS) != "device":
         try:
             adb("connect", WIRELESS, timeout=15)
@@ -95,9 +97,10 @@ def device():
         _device = (WIRELESS, False)
         return _device
     why = ""
-    if USB_SERIAL in states:
-        why = f" (USB {USB_SERIAL} is '{states[USB_SERIAL]}': unlock the tablet / accept the debugging prompt)"
-    raise Fail(f"no tablet: USB {USB_SERIAL} not attached and `adb connect {WIRELESS}` failed{why}. "
+    for usb in USB_SERIALS:
+        if usb in states:
+            why = f" (USB {usb} is '{states[usb]}': unlock the tablet / accept the debugging prompt)"
+    raise Fail(f"no tablet: USB {'/'.join(USB_SERIALS)} not attached and `adb connect {WIRELESS}` failed{why}. "
                "Wireless resets on every tablet reboot; re-arm with `adb tcpip 5555` while on USB.")
 
 

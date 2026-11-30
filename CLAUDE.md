@@ -13,16 +13,24 @@ measurements; read the relevant section before changing behaviour it describes.
 - Found something else? Append it to `backlog/INBOX.md`; do not fix it in passing.
 
 ## Device facts (do not re-discover)
-- Galaxy Tab A 10.1 **SM-T510, Android 11 / API 30, armeabi-v7a ONLY** (32-bit
-  Exynos 7904, budget GPU), 1920x1200 landscape. An APK without armeabi-v7a
-  fails with a bare "App not installed".
-- AAudio: 48 kHz, 192-frame burst. Audio 8 DJ needs a powered hub; failure to
-  enumerate is usually power, not code. USB VID 0x17cc.
-- adb: `C:/Users/Adrian/AppData/Local/Android/Sdk/platform-tools/adb.exe`. Prefer the
-  USB serial `R52N50ZD57N` when `adb devices` lists it; wireless `192.168.1.16:5555`
-  failed often and resets on every tablet reboot (re-arm with `adb tcpip 5555`
-  while on USB). The tablet has ONE micro-USB port: while it is cabled to the PC
+- **Current tablet (since 2026-11): onn 12 Tablet Pro**, model `100146663`,
+  Android 14 / API 34, MediaTek MT8781 (mt6789), ABIs arm64-v8a + armeabi-v7a,
+  2560x1600 landscape. Audio HAL: 48 kHz, 1024-frame HAL buffer (AAudio burst
+  not yet measured). The installed app is signed with this PC's debug key
+  (reinstalled 2026-11-30), so cloud / `/ship` APKs need an uninstall first.
+- Old tablet: Galaxy Tab A 10.1 **SM-T510, Android 11 / API 30, armeabi-v7a ONLY**
+  (32-bit Exynos 7904), AAudio 48 kHz / 192-frame burst. The README's latency
+  and glitch measurements were taken on it; re-measure on the onn before
+  relying on them. An APK without armeabi-v7a fails there with "App not installed".
+- Audio 8 DJ needs a powered hub; failure to enumerate is usually power, not
+  code. USB VID 0x17cc.
+- adb: `C:/Users/adria/AppData/Local/Android/Sdk/platform-tools/adb.exe`. onn USB
+  serial `6000387K2475002305` (Galaxy: `R52N50ZD57N`); onn wireless
+  `192.168.0.58:5555` (DHCP; resets on every reboot, re-arm with `adb tcpip 5555`
+  while on USB). The tablet has ONE USB port: while it is cabled to the PC
   the Audio 8 DJ is NOT attached, so hardware measurements are impossible then.
+- In Git Bash, prefix adb calls that take device paths with `MSYS_NO_PATHCONV=1`,
+  or `/storage/...` gets rewritten to `C:/Program Files/Git/storage/...`.
 - Use `python tools/tt.py` for adb work.
 - Prefer `uiautomator dump` text over screenshots (each screenshot read costs
   1-2k tokens and stays in context). Never tap blind coordinates — resolve
@@ -39,7 +47,7 @@ Upstream sources for timecode / caiaq / rekordbox are in `reference/` (git-ignor
 Use `powershell -ExecutionPolicy Bypass -File tools/build.ps1` (or add `-Variant debug` for debug
 build, or `-Full` for the raw log). Fallback (one line):
 ```
-$env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'; & 'C:\Users\Adrian\.gradle\wrapper\dists\gradle-9.7.0-bin\d4tj7w02tcgubx9zk9hbippn6\gradle-9.7.0\bin\gradle.bat' -p 'C:\Users\Adrian\Documents\Projects\DVSTablet' :app:assembleRelease --console=plain 2>&1 | Select-String -Pattern "^e: |error:|warning:.*\.(kt|cpp|h):|FAILED|BUILD " | Select-Object -First 25
+$env:JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'; & 'C:\Users\adria\.gradle\wrapper\dists\gradle-9.7.0-bin\d4tj7w02tcgubx9zk9hbippn6\gradle-9.7.0\bin\gradle.bat' -p 'D:\Documents\Projects\DVSTablet' :app:assembleRelease --console=plain 2>&1 | Select-String -Pattern "^e: |error:|warning:.*\.(kt|cpp|h):|FAILED|BUILD " | Select-Object -First 25
 ```
 Output: `app/build/outputs/apk/release/app-release.apk` (debug-signed, minified).
 "The standard build" in a ticket means this. `BUILD SUCCESSFUL` is required
