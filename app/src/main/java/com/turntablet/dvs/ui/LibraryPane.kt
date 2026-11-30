@@ -101,8 +101,8 @@ fun LibraryPane(
     artDir: File,
     artGeneration: Int,
     previewTrack: TrackEntry?,
-    previewPlaying: Boolean,
-    previewPosition: Double,
+    previewPlaying: () -> Boolean,
+    previewPosition: () -> Double,
     previewDuration: Double,
     previewEnabled: Boolean,
     onPreview: (TrackEntry) -> Unit,
@@ -261,8 +261,8 @@ fun LibraryPane(
         if (previewTrack != null) {
             PreviewBar(
                 track = previewTrack,
-                playing = previewPlaying,
-                position = previewPosition,
+                playingNow = previewPlaying,
+                positionNow = previewPosition,
                 duration = previewDuration,
                 onToggle = onTogglePreview,
                 onStop = onStopPreview,
@@ -661,6 +661,13 @@ private fun SourceBar(
 ) {
     if (sources.isEmpty()) return
     var confirming by remember { mutableStateOf<Long?>(null) }
+    // A stale SURE? must not turn a later stray tap into a delete.
+    androidx.compose.runtime.LaunchedEffect(confirming) {
+        if (confirming != null) {
+            kotlinx.coroutines.delay(3000)
+            confirming = null
+        }
+    }
 
     Row(
         modifier = Modifier
@@ -817,13 +824,17 @@ private fun Cover(
 @Composable
 private fun PreviewBar(
     track: TrackEntry,
-    playing: Boolean,
-    position: Double,
+    // Providers: the position moves ~30x/s, so it is read here and only
+    // this bar recomposes, not the screen that hosts the library.
+    playingNow: () -> Boolean,
+    positionNow: () -> Double,
     duration: Double,
     onToggle: () -> Unit,
     onStop: () -> Unit,
     onSeek: (Double) -> Unit,
 ) {
+    val playing = playingNow()
+    val position = positionNow()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -971,6 +982,12 @@ private fun CrateBar(
     onDeleteCrate: (Crate) -> Unit,
 ) {
     var confirmingDelete by remember { mutableStateOf<Long?>(null) }
+    androidx.compose.runtime.LaunchedEffect(confirmingDelete) {
+        if (confirmingDelete != null) {
+            kotlinx.coroutines.delay(3000)
+            confirmingDelete = null
+        }
+    }
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
 

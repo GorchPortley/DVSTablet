@@ -117,7 +117,7 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 55 | [T-044](tickets/T-044-engine-safety-fixes.md) | Engine, player and driver safety fixes | P2 | M | opus | yes | — | TODO |
 | 56 | [T-045](tickets/T-045-library-import-fixes.md) | Library and rekordbox import fixes | P2 | M | sonnet | tab | — | TODO |
 | 57 | [T-050](tickets/T-050-pioneer-followups.md) | Pioneer DJM: replug reconnect, live routing, DJM-850 | P2 | S | sonnet | yes | — | TODO |
-| 58 | [T-046](tickets/T-046-ui-and-build-polish.md) | UI and build polish | P3 | M | sonnet | tab | T-047 | TODO |
+| 58 | [T-046](tickets/T-046-ui-and-build-polish.md) | UI and build polish | P3 | M | sonnet | tab | T-047 | NEEDS-HW-TEST |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.

@@ -1502,14 +1502,15 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      */
     fun setTrackBpm(track: TrackEntry, bpm: Double) {
         if (bpm <= 0 || bpm > 400) return
-        val updated = track.copy(bpm = bpm, analyzed = true)
-        viewModelScope.launch(Dispatchers.IO) {
+        // Start from the live entry, not the one the UI row holds, so a grid
+        // nudged a moment ago is not written back over; apply it first, then
+        // queue the write (same pattern as setGridHere).
+        val updated = currentTrack(track).copy(bpm = bpm, analyzed = true)
+        applyTrackEdit(updated)
+        viewModelScope.launch(dbWriter) {
             library.upsertTrack(updated)
             library.updateAnalysis(updated.id, bpm, updated.firstBeat, updated.peak, updated.duration)
-            withContext(Dispatchers.Main) {
-                applyTrackEdit(updated)
-                refreshLibrary()
-            }
+            withContext(Dispatchers.Main) { refreshLibrary() }
         }
     }
 
@@ -1710,14 +1711,16 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 pcm.absolutePath, track.rate, cache.waveformFile(track.key).absolutePath, out,
             )
             if (ok) {
-                library.updateAnalysis(track.id, out[0], out[1], out[2], out[3])
                 val updated = track.copy(
                     bpm = out[0], firstBeat = out[1], peak = out[2], analyzed = true,
                 )
                 withContext(Dispatchers.Main) {
                     applyTrackEdit(updated)
                     scanStatus = "%s: %.1f BPM".format(track.title, out[0])
-                    refreshLibrary()
+                    viewModelScope.launch(dbWriter) {
+                        library.updateAnalysis(track.id, out[0], out[1], out[2], out[3])
+                        withContext(Dispatchers.Main) { refreshLibrary() }
+                    }
                 }
             }
         }

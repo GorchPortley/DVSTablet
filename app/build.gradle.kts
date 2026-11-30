@@ -37,6 +37,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // A debug install must not replace the release one (same key).
+            applicationIdSuffix = ".debug"
+        }
         release {
             // Shrinking takes the APK from ~45 MB to something that
             // transfers reliably; see proguard-rules.pro for the JNI keeps.
