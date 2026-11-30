@@ -3,7 +3,11 @@ package com.turntablet.dvs.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -75,6 +79,49 @@ private fun Pill(
 }
 
 @Composable
+private fun RepeatPill(
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    repeat: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val cb by rememberUpdatedState(onClick)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Palette.PanelHigh)
+            .border(1.dp, Palette.Border, RoundedCornerShape(6.dp))
+            .pointerInput(enabled, repeat) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown()
+                    cb()
+                    if (repeat) {
+                        val up = withTimeoutOrNull(400) { waitForUpOrCancellation() }
+                        if (up == null && currentEvent.changes.any { it.pressed }) {
+                            while (currentEvent.changes.any { it.pressed }) {
+                                if (withTimeoutOrNull(100) { waitForUpOrCancellation() } != null) break
+                                cb()
+                            }
+                        }
+                    } else waitForUpOrCancellation()
+                }
+            }
+            .padding(horizontal = 4.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (enabled) Palette.Text else Palette.TextDim,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 fun DeckPanel(
     deck: DeckUi,
     onLoadRequested: () -> Unit,
@@ -86,6 +133,9 @@ fun DeckPanel(
     onTogglePlay: () -> Unit,
     onPitch: (Double) -> Unit,
     onClearLoop: () -> Unit,
+    loopInSet: Boolean,
+    onLoopIn: () -> Unit,
+    onLoopOut: () -> Unit,
     onRecue: () -> Unit,
     onSetGridHere: () -> Unit,
     onTapTempo: () -> Unit,
@@ -294,14 +344,14 @@ fun DeckPanel(
                 Modifier.weight(1.6f),
                 enabled = deck.loaded,
             ) { onTogglePlay() }
-            listOf("-4" to -4.0, "-1" to -1.0, "0" to 0.0, "+1" to 1.0, "+4" to 4.0)
+            listOf("-4" to -4.0, "-1" to -1.0, "-.1" to -0.1, "0" to 0.0, "+.1" to 0.1, "+1" to 1.0, "+4" to 4.0)
                 .forEach { (label, pct) ->
-                    Pill(
+                    // The 0.1% steps repeat while held; INT only (in ABS/REL the record sets speed).
+                    RepeatPill(
                         if (pct == 0.0) "RESET" else label,
-                        false,
-                        accent,
                         Modifier.weight(1f),
                         enabled = internal,
+                        repeat = abs(pct) == 0.1,
                     ) { onPitch(pct) }
                 }
             Text(
@@ -331,6 +381,8 @@ fun DeckPanel(
                 ) { onAutoLoop(beats) }
             }
             Pill("OFF", !deck.loopEnabled, accent, Modifier.weight(1f)) { onClearLoop() }
+            Pill("IN", loopInSet, accent, Modifier.weight(1f), enabled = deck.loaded) { onLoopIn() }
+            Pill("OUT", false, accent, Modifier.weight(1f), enabled = deck.loaded) { onLoopOut() }
         }
 
         Spacer(Modifier.height(8.dp))

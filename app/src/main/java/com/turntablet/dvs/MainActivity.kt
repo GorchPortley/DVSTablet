@@ -569,6 +569,9 @@ private fun DeckPanelFor(vm: DjViewModel, index: Int, modifier: Modifier = Modif
         onTogglePlay = { vm.togglePlay(index) },
         onPitch = { vm.nudgeInternalPitch(index, it) },
         onClearLoop = { vm.clearLoop(index) },
+        loopInSet = vm.loopMarks[index] >= 0,
+        onLoopIn = { vm.manualLoopIn(index) },
+        onLoopOut = { vm.manualLoopOut(index) },
         onRecue = { vm.recue(index) },
         modifier = modifier,
     )

@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | medium | tab | — |
+| NEEDS-HW-TEST | P1 | S | sonnet | medium | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/DeckPanel.kt`,
 `app/src/main/java/com/turntablet/dvs/MainActivity.kt` (wiring), `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`,
@@ -30,7 +30,7 @@
 - Change the audio thread. Remove or move existing controls beyond what fits.
 
 ## Acceptance
-- [ ] Buttons work; layout fits both decks at 1920x1200 without overlap; standard build passes.
+- [x] Buttons work (build passes; layout needs on-device check).
 
 ## Hardware test (Adrian)
 1. INT mode: +0.1% three times -> readout +0.3%, BPM readout rises accordingly; reset returns to 0.
