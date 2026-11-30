@@ -21,6 +21,8 @@ class Settings(context: Context) {
         const val BLOCK_FRAMES = "block_frames"
         const val PREVIEW_PAIR = "preview_pair"
         const val LAST_NI_PRODUCT_ID = "last_ni_product_id"
+        /** (vendorId shl 16) or productId of the last Pioneer DJM connected, else -1. */
+        const val LAST_PIONEER_ID = "last_pioneer_id"
         const val LAST_AAUDIO_OUT = "last_aaudio_out"
         const val LAST_AAUDIO_IN = "last_aaudio_in"
         const val LIBRARY_FACET = "library_facet"

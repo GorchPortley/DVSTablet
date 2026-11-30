@@ -19,4 +19,5 @@
     <usb-device vendor-id="11123" product-id="52" />   <!-- 0x0034 DJM-V10 -->
     <!-- Pioneer Corp., vendor 0x08e4 (2276): the original DJM-750. -->
     <usb-device vendor-id="2276" product-id="383" />   <!-- 0x017f DJM-750 -->
+    <usb-device vendor-id="2276" product-id="355" />   <!-- 0x0163 DJM-850 -->
 </resources>

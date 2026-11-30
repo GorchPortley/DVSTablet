@@ -87,6 +87,9 @@ struct Model {
     uint8_t firstChannelPair;
     const Control* controls;
     uint8_t nControls;
+    // DJM-850: the mixer's LINE input is capture code 0x01 and CD/LINE is
+    // 0x00 (snd_djm_get_label_cap_850), the reverse of every other model.
+    bool swapLineCodes;
 };
 
 const Model* findModel(uint16_t vid, uint16_t pid);
@@ -216,6 +219,11 @@ public:
     // Engine pairs per deck, applied as mixer routing at open().
     void setRouting(const int* inPairs, const int* outPairs, int nDecks, bool lineInputs);
 
+    // Re-sends the routing requests on the live device (T-050). Control
+    // transfers on EP0 from the calling thread; the stream is untouched.
+    // Returns false if any request failed.
+    bool reroute(const int* inPairs, const int* outPairs, int nDecks, bool lineInputs);
+
     // Output ring cushion and engine period, as on the caiaq driver.
     void setBufferFrames(unsigned frames);
     void setBlockFrames(unsigned frames);
@@ -250,6 +258,7 @@ private:
     };
 
     void note(const char* fmt, ...) __attribute__((format(printf, 2, 3)));
+    int sendRouting(bool logIt);
     int control(uint8_t requestType, uint8_t request, uint16_t wValue, uint16_t wIndex,
                 uint8_t* data, uint16_t len);
     void initUrb(UrbSlot& slot, bool isInput);
