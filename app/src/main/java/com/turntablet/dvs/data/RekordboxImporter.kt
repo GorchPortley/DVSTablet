@@ -8,6 +8,7 @@ import androidx.documentfile.provider.DocumentFile
 import java.io.FileInputStream
 import java.io.FileNotFoundException
 import java.io.IOException
+import java.text.Normalizer
 
 /**
  * Imports a rekordbox-formatted USB stick: the track list from `export.pdb`,
@@ -108,23 +109,33 @@ object RekordboxImporter {
     }
 
     /** Falls back to walking the tree, caching one listing per directory. */
-    private class TreeResolver(private val root: DocumentFile) {
-        private val listings = HashMap<String, Map<String, DocumentFile>>()
+    private class TreeResolver(private val context: Context, private val treeUri: Uri) {
+        private val listings = HashMap<String, Map<String, Scanner.Child>>()
 
-        // DocumentFile.listFiles() swallows its own query failures and returns
-        // an empty array, so there is nothing to catch here.
-        private fun listing(dir: DocumentFile): Map<String, DocumentFile> =
-            listings.getOrPut(dir.uri.toString()) {
-                dir.listFiles().associateBy { (it.name ?: "").lowercase() }
+        // One children query per directory (names included); a failed query
+        // reads as an empty directory. Names compare NFC-normalised, so a
+        // Mac-prepared stick (decomposed accents) still matches the pdb path.
+        private fun listing(dirId: String): Map<String, Scanner.Child> =
+            listings.getOrPut(dirId) {
+                Scanner.listChildren(context, treeUri, dirId)
+                    ?.associateBy { it.name.lowercase() } ?: emptyMap()
             }
 
-        fun resolve(path: String): DocumentFile? {
-            var cur: DocumentFile = root
+        fun resolve(path: String): Uri? {
+            var id = try {
+                DocumentsContract.getTreeDocumentId(treeUri)
+            } catch (e: IllegalArgumentException) {
+                null
+            } ?: return null
+            var found: Scanner.Child? = null
             for (part in path.split('/')) {
                 if (part.isEmpty()) continue
-                cur = listing(cur)[part.lowercase()] ?: return null
+                val c = listing(id)[Normalizer.normalize(part, Normalizer.Form.NFC).lowercase()]
+                    ?: return null
+                found = c
+                id = c.docId
             }
-            return cur
+            return found?.uri(treeUri) ?: DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
         }
     }
 
@@ -180,8 +191,8 @@ object RekordboxImporter {
                 Read.NotFound -> {}
             }
         }
-        val root = treeRoot(context, treeUri) ?: return false
-        return TreeResolver(root).resolve(RekordboxPdb.DB_PATH) != null
+        treeRoot(context, treeUri) ?: return false
+        return TreeResolver(context, treeUri).resolve(RekordboxPdb.DB_PATH) != null
     }
 
     fun import(
@@ -193,7 +204,7 @@ object RekordboxImporter {
         val startedNs = System.nanoTime()
         val root = treeRoot(context, treeUri)
             ?: return Result(0, 0, 0, 0, 0, "could not open that folder")
-        val resolver = TreeResolver(root)
+        val resolver = TreeResolver(context, treeUri)
         val problems = LinkedHashSet<String>()
         // ANLZ files that exist but failed to read; absent ones are not counted.
         var unreadable = 0
@@ -209,8 +220,8 @@ object RekordboxImporter {
                 if (r is Read.Ok) return r
                 failed = r
             }
-            val doc = resolver.resolve(path) ?: return failed
-            val r = reader(doc.uri)
+            val docUri = resolver.resolve(path) ?: return failed
+            val r = reader(docUri)
             return if (r is Read.NotFound) failed else r
         }
 
@@ -235,7 +246,7 @@ object RekordboxImporter {
                     Read.NotFound -> {}
                 }
             }
-            return resolver.resolve(path)?.uri
+            return resolver.resolve(path)
         }
 
         val dbBytes = when (val r = read(RekordboxPdb.DB_PATH)) {
@@ -288,8 +299,14 @@ object RekordboxImporter {
             pending.clear()
         }
 
+        // The callback posts to the UI thread: ~10 updates a second is plenty.
+        var lastProgressNs = 0L
         for ((i, t) in tracks.withIndex()) {
-            onProgress?.invoke(i + 1, tracks.size, t.title)
+            val nowNs = System.nanoTime()
+            if (i == tracks.size - 1 || nowNs - lastProgressNs >= 100_000_000L) {
+                lastProgressNs = nowNs
+                onProgress?.invoke(i + 1, tracks.size, t.title)
+            }
 
             val audioUri = locate(t.filePath)
             if (audioUri == null) {

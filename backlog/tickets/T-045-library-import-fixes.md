@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | M | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P2 | M | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/RekordboxImporter.kt`,
 `app/src/main/java/com/turntablet/dvs/data/RekordboxPdb.kt`, `app/src/main/java/com/turntablet/dvs/data/Scanner.kt`,
@@ -22,7 +22,21 @@ tests under `app/src/test/java/com/turntablet/dvs/data/`.
 - Change what gets imported or how cue slots are assigned.
 
 ## Acceptance
-- [ ] Items done; tests pass; standard build passes; `git diff` shows RekordboxPdb.kt as text.
+- [x] Items done; tests pass; standard build passes; `git diff` shows RekordboxPdb.kt as text.
 
 ## Hardware test (Adrian)
 1. Re-import a rekordbox stick: same tracks and playlists, noticeably faster on a big stick.
+
+## Implementation notes (2026-11-30, Opus 5.5)
+- Files changed: RekordboxPdb.kt (`'\u0000'`), RekordboxImporter.kt (TreeResolver now one
+  `DocumentsContract` children query per directory via `Scanner.listChildren`, NFC-normalised
+  name matching; progress throttled to ~10/s, last track always reported), Scanner.kt
+  (`listChildren`/`rootName` helpers, both walks use them, document URIs unchanged; no
+  `METADATA_KEY_SAMPLERATE`, stored rate kept, upsert skipped when tags/duration/source are
+  unchanged), Library.kt `onUpgrade` (escaped LIKE prefix), RekordboxAnlzTest.kt
+  (`parseCues_streamedFileMatchesParse`: full, truncated x2, non-ANLZ, zero-length section),
+  pdbcheck.py (PCP2 comment at +40/+44; export.pdb path is argv[1], ANLZ looked up beside it).
+- Build: BUILD SUCCESSFUL; tools/test.ps1 62 run, 0 failed. pdbcheck on the RekordboxWriterTest
+  fixture decodes the PCP2 comments ('Drop', 'Outro ✓').
+- Deviations from the ticket: none. RekordboxPdb.kt is now stored as text, so this one commit
+  also normalises its line endings (CRLF to LF per `.gitattributes`), a whole-file diff.

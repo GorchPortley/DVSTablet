@@ -3,7 +3,7 @@ rekordbox export so the offsets are checked against genuine data rather than
 against my own assumptions. Any mistake shows up immediately as garbage
 titles or absurd tempos.
 """
-import sys, struct
+import os, sys, struct
 
 T_TRACKS, T_GENRES, T_ARTISTS, T_ALBUMS, T_KEYS = 0, 1, 2, 3, 5
 HEADER_LEN, GROUP_LEN = 0x28, 0x24
@@ -169,9 +169,9 @@ def parse_anlz(b):
                     break
                 comment = ""
                 if le > 43:
-                    lc = b4(b, p + 44)
-                    if 0 < lc <= 4096 and p + 48 + lc <= len(b):
-                        comment = b[p + 48:p + 48 + lc].decode("utf-16-be", "replace").rstrip("\x00 ")
+                    lc = b4(b, p + 40)
+                    if 0 < lc <= 4096 and p + 44 + lc <= len(b):
+                        comment = b[p + 44:p + 44 + lc].decode("utf-16-be", "replace").rstrip("\x00 ")
                 cues.append(("PCP2", b4(b, p + 12), u1(b, p + 16),
                              b4(b, p + 20) / 1000.0, comment))
                 p += le; i += 1
@@ -180,7 +180,11 @@ def parse_anlz(b):
 
 
 if __name__ == "__main__":
-    data = open("rb/export.pdb", "rb").read()
+    # usage: pdbcheck.py <path to export.pdb>; ANLZ files are looked for beside it.
+    if len(sys.argv) != 2:
+        sys.exit("usage: python tools/measure/pdbcheck.py <path to export.pdb>")
+    pdb_path = sys.argv[1]
+    data = open(pdb_path, "rb").read()
     tracks = parse(data)
     print(f"\n=== {len(tracks)} tracks ===")
     for t in tracks[:12]:
@@ -190,7 +194,8 @@ if __name__ == "__main__":
         if t['analyze']:
             print(f"          anlz: {t['analyze']}")
 
-    for f in ("rb/ANLZ0000.DAT", "rb/ANLZ0000.EXT"):
+    anlz_dir = os.path.dirname(os.path.abspath(pdb_path))
+    for f in (os.path.join(anlz_dir, "ANLZ0000.DAT"), os.path.join(anlz_dir, "ANLZ0000.EXT")):
         try:
             beats, cues = parse_anlz(open(f, "rb").read())
         except FileNotFoundError:

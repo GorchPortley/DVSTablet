@@ -178,8 +178,11 @@ class Library(context: Context) {
                         val id = c.getLong(0)
                         val prefix = documentPrefixOf(c.getString(1)) ?: continue
                         db.execSQL(
-                            "UPDATE tracks SET source_id = ? WHERE source_id = 0 AND uri LIKE ?",
-                            arrayOf<Any>(id, "$prefix%"),
+                            "UPDATE tracks SET source_id = ? WHERE source_id = 0 AND uri LIKE ? ESCAPE '\\'",
+                            arrayOf<Any>(
+                                id,
+                                prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%",
+                            ),
                         )
                     }
                 }
