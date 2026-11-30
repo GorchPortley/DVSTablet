@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P1 | S | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/Visuals.kt`.
 
@@ -25,8 +25,15 @@ current speed, snapping back to the polled position each update.
 2. The playhead interpolation above.
 
 ## Acceptance
-- [ ] Cause identified in the notes; standard build passes.
+- [x] Cause identified in the notes; standard build passes.
 
 ## Hardware test (Adrian)
 1. Play a deck at 4 s, 8 s and 32 s zoom: no pulsing brightness on either waveform; scrolling looks smooth.
 2. Dragging the waveforms still works.
+
+## Implementation notes (2026-11-29, Sonnet 5.5)
+- Cause: T-020 put scrolling columns on an absolute-time grid with fractional x (phase moves with position). Each column is a 2 px anti-aliased line spaced exactly 2 px apart; at a fractional phase every line leaks coverage into its neighbours and the alpha-blended overlap is dimmer (0.5 over 0.5 gives 0.75) than at integer phase (full). As the track scrolls the phase sweeps 0..1 px, so the whole body pulses. Before T-020 x was always a whole multiple of the step. Fix: round column x to whole pixels.
+- Playhead: drawn position is extrapolated per frame (withFrameNanos) from the velocity observed between polls (EMA, jumps over 6x ignored, zeroed after 100 ms without a new poll, extrapolation capped at 80 ms), snapping to the polled value on each poll.
+- Files changed: Visuals.kt
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: velocity estimated from successive polled positions instead of the deck speed field, as DeckUi.pitch semantics differ by mode.

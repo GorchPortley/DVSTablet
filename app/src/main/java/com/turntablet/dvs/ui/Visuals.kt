@@ -12,7 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -64,6 +67,33 @@ fun ScrollingWaveform(
     val seek by rememberUpdatedState(onSeek)
     val deckNow by rememberUpdatedState(deck)
     val visibleNow by rememberUpdatedState(secondsVisible)
+    // The engine is polled every ~33 ms but the display runs at 60 Hz, so the
+    // drawn position is extrapolated between polls from the observed velocity
+    // and snaps back to the polled value on each new poll.
+    val shownPos = remember { mutableDoubleStateOf(deck.position) }
+    LaunchedEffect(Unit) {
+        var lastPos = deckNow.position
+        var lastNs = 0L
+        var vel = 0.0
+        while (true) {
+            val ns = withFrameNanos { it }
+            val p = deckNow.position
+            if (lastNs == 0L) lastNs = ns
+            if (p != lastPos) {
+                val dt = (ns - lastNs) / 1e9
+                val v = if (dt > 0.005) (p - lastPos) / dt else vel
+                // A jump (seek, drag, track change) is not motion.
+                vel = if (abs(v) > 6.0) 0.0 else vel * 0.5 + v * 0.5
+                lastPos = p
+                lastNs = ns
+            }
+            val since = (ns - lastNs) / 1e9
+            if (since > 0.1) vel = 0.0
+            val dur = deckNow.duration
+            val ext = p + vel * since.coerceIn(0.0, 0.08)
+            shownPos.doubleValue = if (dur > 0) ext.coerceIn(0.0, dur) else ext
+        }
+    }
     Canvas(
         modifier = modifier
             .background(Palette.Panel)
@@ -108,11 +138,12 @@ fun ScrollingWaveform(
         val h = size.height
         val mid = h / 2f
         val wf = deck.waveform
+        val pos = shownPos.doubleValue
 
         // Loop region behind everything else.
         if (deck.loopEnabled && deck.loopOut > deck.loopIn) {
-            val x0 = timeToX(deck.loopIn, deck.position, secondsVisible, w)
-            val x1 = timeToX(deck.loopOut, deck.position, secondsVisible, w)
+            val x0 = timeToX(deck.loopIn, pos, secondsVisible, w)
+            val x1 = timeToX(deck.loopOut, pos, secondsVisible, w)
             if (x1 > 0 && x0 < w) {
                 drawRect(
                     color = Palette.Warn.copy(alpha = 0.15f),
@@ -128,14 +159,14 @@ fun ScrollingWaveform(
         if (deck.bpm > 0) {
             val beat = 60.0 / deck.bpm
             val firstBeat = deck.track?.firstBeat ?: 0.0
-            val startT = deck.position - secondsVisible / 2
-            val endT = deck.position + secondsVisible / 2
+            val startT = pos - secondsVisible / 2
+            val endT = pos + secondsVisible / 2
             var n = floor((startT - firstBeat) / beat).toLong()
             while (true) {
                 val t = firstBeat + n * beat
                 if (t > endT) break
                 if (t >= startT) {
-                    val x = timeToX(t, deck.position, secondsVisible, w)
+                    val x = timeToX(t, pos, secondsVisible, w)
                     val downbeat = (n % 4L == 0L)
                     drawLine(
                         color = if (downbeat) Palette.TextDim.copy(alpha = 0.55f)
@@ -157,12 +188,15 @@ fun ScrollingWaveform(
             // always covers the same buckets and only its x shifts smoothly.
             // Each column takes the max over every bucket it covers.
             val colDur = step.toDouble() / w * secondsVisible
-            val t0 = floor(deck.position / colDur) * colDur
+            val t0 = floor(pos / colDur) * colDur
             val half0 = ceil(w / step / 2.0).toInt() + 1
             for (k in -half0..half0) {
                 val t = t0 + k * colDur
                 if (t + colDur < 0) continue
-                val x = (((t - deck.position) / secondsVisible + 0.5) * w).toFloat()
+                // Snap to whole pixels: a 2 px AA line at a fractional x leaks
+                // into its neighbours and the overlap dims/brightens the body
+                // as the phase moves (the "pulsing"). Whole pixels tile exactly.
+                val x = Math.round(((t - pos) / secondsVisible + 0.5) * w).toFloat()
                 if (x < -step || x > w + step) continue
                 val b0 = floor(t / spb).toInt().coerceAtLeast(0)
                 val b1 = floor((t + colDur) / spb).toInt().coerceAtLeast(b0)
@@ -186,7 +220,7 @@ fun ScrollingWaveform(
         // Cue markers.
         deck.cues.forEachIndexed { i, pos ->
             if (pos >= 0) {
-                val x = timeToX(pos, deck.position, secondsVisible, w)
+                val x = timeToX(pos, pos, secondsVisible, w)
                 if (x >= -4 && x <= w + 4) {
                     drawLine(
                         color = Palette.Accent,
