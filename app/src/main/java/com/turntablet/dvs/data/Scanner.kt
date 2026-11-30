@@ -4,8 +4,9 @@ import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
-import androidx.documentfile.provider.DocumentFile
+import android.provider.DocumentsContract
 import java.security.MessageDigest
+import java.text.Normalizer
 
 /** Imports audio files from a folder the user picked into the library. */
 object Scanner {
@@ -24,6 +25,57 @@ object Scanner {
         return name.startsWith("._")
     }
 
+    /** One entry of a directory listing: its document id, NFC-normalised name and kind. */
+    class Child(val docId: String, val name: String, val isDir: Boolean) {
+        fun uri(treeUri: Uri): Uri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
+    }
+
+    /**
+     * Lists one directory with a single children query that also returns the
+     * display names (DocumentFile.listFiles() asks the provider again for each
+     * child's name and type). Names are NFC-normalised so sticks prepared on a
+     * Mac (decomposed accents) match the composed names rekordbox stores.
+     * Null if the query failed, so a caller can tell that from an empty folder.
+     */
+    fun listChildren(context: Context, treeUri: Uri, dirDocId: String): List<Child>? = try {
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirDocId)
+        context.contentResolver.query(
+            childrenUri,
+            arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                DocumentsContract.Document.COLUMN_MIME_TYPE,
+            ),
+            null, null, null,
+        )?.use { c ->
+            val out = ArrayList<Child>(c.count)
+            while (c.moveToNext()) {
+                val name = c.getString(1) ?: continue
+                out.add(
+                    Child(
+                        c.getString(0),
+                        Normalizer.normalize(name, Normalizer.Form.NFC),
+                        c.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR,
+                    ),
+                )
+            }
+            out
+        }
+    } catch (e: Exception) {
+        Log.w(TAG, "cannot list $dirDocId: ${e.message}")
+        null
+    }
+
+    /** Display name of the tree's root document, or null if it will not say. */
+    fun rootName(context: Context, treeUri: Uri, rootId: String): String? = try {
+        val doc = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootId)
+        context.contentResolver.query(
+            doc, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null,
+        )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    } catch (e: Exception) {
+        null
+    }
+
     /** Stable per-URI cache key, used to name the decoded PCM and waveform. */
     fun cacheKey(uri: String): String {
         val d = MessageDigest.getInstance("SHA-1").digest(uri.toByteArray())
@@ -40,32 +92,31 @@ object Scanner {
         library: Library,
         onProgress: ((found: Int, current: String) -> Unit)? = null,
     ): Int {
-        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return 0
+        val rootId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return 0
         val sourceId = library.addSource(
             treeUri.toString(),
-            root.name ?: displayNameOf(treeUri),
+            rootName(context, treeUri, rootId) ?: displayNameOf(treeUri),
             Source.KIND_FOLDER,
         )
         var count = 0
-        val stack = ArrayDeque<DocumentFile>()
-        stack.add(root)
+        val stack = ArrayDeque<String>()
+        stack.add(rootId)
 
         while (stack.isNotEmpty()) {
-            val dir = stack.removeFirst()
-            val children = runCatching { dir.listFiles() }.getOrNull() ?: continue
+            val children = listChildren(context, treeUri, stack.removeFirst()) ?: continue
             for (f in children) {
-                if (f.isDirectory) {
-                    if (!isSkippedDir(f.name ?: "")) {
-                        stack.add(f)
+                if (f.isDir) {
+                    if (!isSkippedDir(f.name)) {
+                        stack.add(f.docId)
                     }
                     continue
                 }
-                val name = f.name ?: continue
+                val name = f.name
                 if (isSkippedFile(name)) continue
                 val ext = name.substringAfterLast('.', "").lowercase()
                 if (ext !in audioExtensions) continue
 
-                if (importFile(context, f.uri, name, library, sourceId)) {
+                if (importFile(context, f.uri(treeUri), name, library, sourceId)) {
                     count++
                     onProgress?.invoke(count, name)
                 }
@@ -107,15 +158,14 @@ object Scanner {
             // A Plex source is not a folder tree; it is refreshed by its own sync.
             if (source.kind == Source.KIND_PLEX) continue
             val treeUri = runCatching { Uri.parse(source.uri) }.getOrNull() ?: continue
-            val root = runCatching { DocumentFile.fromTreeUri(context, treeUri) }.getOrNull()
+            val rootId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull()
                 ?: continue
             val seen = HashSet<String>()
             var walkFailed = false
-            val stack = ArrayDeque<DocumentFile>()
-            stack.add(root)
+            val stack = ArrayDeque<String>()
+            stack.add(rootId)
             while (stack.isNotEmpty()) {
-                val dir = stack.removeFirst()
-                val children = runCatching { dir.listFiles() }.getOrNull()
+                val children = listChildren(context, treeUri, stack.removeFirst())
                 if (children == null) {
                     // A directory that would not list means this walk is
                     // incomplete, so nothing may be pruned from it.
@@ -123,19 +173,20 @@ object Scanner {
                     continue
                 }
                 for (f in children) {
-                    if (f.isDirectory) {
-                        if (!isSkippedDir(f.name ?: "")) {
-                            stack.add(f)
+                    if (f.isDir) {
+                        if (!isSkippedDir(f.name)) {
+                            stack.add(f.docId)
                         }
                         continue
                     }
-                    val name = f.name ?: continue
+                    val name = f.name
                     if (isSkippedFile(name)) continue
                     if (name.substringAfterLast('.', "").lowercase() !in audioExtensions) continue
-                    val uri = f.uri.toString()
+                    val fileUri = f.uri(treeUri)
+                    val uri = fileUri.toString()
                     seen.add(uri)
                     if (uri in known) continue
-                    if (importFile(context, f.uri, name, library, source.id)) {
+                    if (importFile(context, fileUri, name, library, source.id)) {
                         added++
                         onProgress?.invoke(added, name)
                     }
@@ -181,10 +232,16 @@ object Scanner {
             val genre = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_GENRE) ?: ""
             val durationMs =
                 mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val rate = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)
-                ?.toIntOrNull() ?: 44100
             val uriString = uri.toString()
             val existing = library.findByUri(uriString)
+            // METADATA_KEY_SAMPLERATE is API 31+, so it is always absent on the
+            // API 30 tablet: keep the stored rate and let the decoder set the real one.
+            val rate = existing?.rate ?: 44100
+            if (existing != null && existing.title == title && existing.artist == artist &&
+                existing.album == album && existing.genre == genre &&
+                existing.duration == durationMs / 1000.0 &&
+                (sourceId == 0L || existing.sourceId == sourceId)
+            ) return true
             library.upsertTrack(
                 TrackEntry(
                     id = existing?.id ?: 0,

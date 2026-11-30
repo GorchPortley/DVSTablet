@@ -326,6 +326,38 @@ class RekordboxAnlzTest {
         assertTrue(RekordboxAnlz.parse(whole.copyOf(20)).beats.isEmpty())
     }
 
+    /** [RekordboxAnlz.parseCues] on a real file must equal [RekordboxAnlz.parse]`.cues`. */
+    private fun assertStreamedCuesMatch(bytes: ByteArray) {
+        val f = java.io.File.createTempFile("anlz", ".ext")
+        try {
+            f.writeBytes(bytes)
+            java.io.RandomAccessFile(f, "r").use { raf ->
+                assertEquals(RekordboxAnlz.parse(bytes).cues, RekordboxAnlz.parseCues(raf.channel))
+            }
+        } finally {
+            f.delete()
+        }
+    }
+
+    @Test
+    fun parseCues_streamedFileMatchesParse() {
+        val full = anlz(
+            pqtz(Triple(1, 12000, 500)),
+            pcob(pcpt(1, 1, 15000, 0), pcpt(2, 2, 30000, 34000), pcpt(0, 1, 61500, 0)),
+            pco2(pcp2(3, 1, 45250, 0, "Drop"), pcp2(4, 2, 90000, 94000, "Break loop")),
+        )
+        assertTrue(RekordboxAnlz.parse(full).cues.isNotEmpty())
+        assertStreamedCuesMatch(full)
+        // Truncated mid-section, and inside the header.
+        assertStreamedCuesMatch(full.copyOf(full.size - 10))
+        assertStreamedCuesMatch(full.copyOf(20))
+        // Not an ANLZ at all.
+        assertStreamedCuesMatch(ByteArray(64) { 0x55 })
+        // Zero-length section must stop, not loop (the test timeout guards it).
+        val body = Be().ascii("PQTZ").u4(24).u4(0).zeros(16).build()
+        assertStreamedCuesMatch(Be().ascii("PMAI").u4(28).u4(28 + body.size).zeros(16).bytes(body).build())
+    }
+
     @Test(timeout = 5000)
     fun zeroLengthSection_stopsInsteadOfLoopingForever() {
         val body = Be().ascii("PQTZ").u4(24).u4(0).zeros(16).build()
