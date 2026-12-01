@@ -2502,6 +2502,32 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         if (a.index != sortIndex) sortLoad(a.index)
     }
 
+    /** User crates grouped and ordered exactly as the sort screen's grid shows them. */
+    fun sortGridGroups(): Map<String, List<Crate>> =
+        crates.filter { it.kind == Crate.KIND_USER }
+            .groupBy { if (it.name.contains(" / ")) it.name.substringBefore(" / ").trim() else "Other" }
+            .toSortedMap(compareBy<String> { it == "Other" }.thenBy { it.lowercase() })
+            .mapValues { (_, l) -> l.sortedBy { it.name.lowercase() } }
+
+    /** Controller pad [n] (0-15) toggles the n-th crate button in grid order. */
+    fun sortPadCrate(n: Int) {
+        if (!sortMode) return
+        sortGridGroups().values.flatten().getOrNull(n)?.let { sortToggleCrate(it) }
+    }
+
+    /** Controller browse: move through the queue without leaving sort mode at the ends. */
+    fun sortStep(delta: Int) {
+        if (!sortMode || delta == 0) return
+        val i = (sortIndex + if (delta > 0) 1 else -1).coerceIn(0, sortQueue.size - 1)
+        if (i != sortIndex) sortLoad(i)
+    }
+
+    /** Controller jog: scrub the preview by [fractionDelta] of the track. */
+    fun sortScrub(fractionDelta: Double) {
+        if (!sortMode || previewTrack == null || previewDuration <= 0) return
+        seekPreview((previewPosition / previewDuration + fractionDelta).coerceIn(0.0, 1.0))
+    }
+
     fun sortDone() {
         sortAdvanceJob?.cancel()
         sortMode = false

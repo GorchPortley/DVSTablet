@@ -67,9 +67,9 @@ fun SortScreen(vm: DjViewModel) {
     val track = queue.getOrNull(vm.sortIndex)
     val userCrates = vm.crates.filter { it.kind == Crate.KIND_USER }
     val inCrates = vm.sortCrateIds
-    val groups = userCrates
-        .groupBy { if (it.name.contains(" / ")) it.name.substringBefore(" / ").trim() else "Other" }
-        .toSortedMap(compareBy<String> { it == "Other" }.thenBy { it.lowercase() })
+    val groups = vm.sortGridGroups()
+    // Controller pads 1-16 map to the first 16 buttons in this order (A1..A8, B1..B8).
+    val padOf = groups.values.flatten().take(16).withIndex().associate { (n, c) -> c.id to n }
 
     Dialog(
         onDismissRequest = {},
@@ -163,7 +163,7 @@ fun SortScreen(vm: DjViewModel) {
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            list.sortedBy { it.name.lowercase() }.forEach { c ->
+                            list.forEach { c ->
                                 val lit = c.id in inCrates
                                 val label = if (group == "Other") c.name else c.name.substringAfter(" / ").trim()
                                 val col = sortCrateColor(c.color) ?: Palette.Border
@@ -182,6 +182,13 @@ fun SortScreen(vm: DjViewModel) {
                                         fontWeight = if (lit) FontWeight.Bold else FontWeight.Normal,
                                         maxLines = 2, overflow = TextOverflow.Ellipsis,
                                     )
+                                    padOf[c.id]?.let { n ->
+                                        Text(
+                                            "${if (n < 8) 'A' else 'B'}${n % 8 + 1}",
+                                            color = Palette.TextDim, fontSize = 9.sp,
+                                            modifier = Modifier.align(Alignment.TopStart),
+                                        )
+                                    }
                                 }
                             }
                         }

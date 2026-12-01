@@ -78,16 +78,24 @@ class ViewModelControls(private val vm: DjViewModel) : DeckControls {
 
     private fun ok(deck: Int) = deck in 0 until DjViewModel.NUM_DECKS
 
-    override fun play(deck: Int) { if (ok(deck)) vm.togglePlay(deck) }
-    override fun cue(deck: Int) { if (ok(deck)) vm.recue(deck) }
+    override fun play(deck: Int) {
+        if (vm.sortMode && deck == 0) { vm.togglePreview(); return }
+        if (ok(deck)) vm.togglePlay(deck)
+    }
+    override fun cue(deck: Int) {
+        if (vm.sortMode && deck == 0) { vm.sortUndo(); return }
+        if (ok(deck)) vm.recue(deck)
+    }
 
     override fun hotCue(deck: Int, pad: Int) {
+        if (vm.sortMode && deck in 0..1 && pad in 0..7) { vm.sortPadCrate(deck * 8 + pad); return }
         if (!ok(deck) || pad !in 0..7 || vm.decks[deck].track == null) return
         if (vm.decks[deck].cues.getOrElse(pad) { -1.0 } >= 0) vm.jumpToCue(deck, pad)
         else vm.setCue(deck, pad)
     }
 
     override fun clearHotCue(deck: Int, pad: Int) {
+        if (vm.sortMode && deck == 0 && pad in 0..4) { vm.sortEnergy(pad + 1); return }
         if (!ok(deck) || pad !in 0..7) return
         if (vm.decks[deck].cues.getOrElse(pad) { -1.0 } >= 0) vm.clearCue(deck, pad)
     }
@@ -107,11 +115,13 @@ class ViewModelControls(private val vm: DjViewModel) : DeckControls {
     override fun beatJump(deck: Int, beats: Double) { if (ok(deck)) vm.beatJump(deck, beats) }
 
     override fun loadSelected(deck: Int) {
+        if (vm.sortMode && deck in 0..1) { if (deck == 0) vm.sortBack() else vm.sortNext(); return }
         val t = vm.selectedTrack ?: return
         if (ok(deck)) vm.loadToDeck(deck, t)
     }
 
     override fun browse(delta: Int) {
+        if (vm.sortMode) { vm.sortStep(delta); return }
         val list = vm.tracks
         if (list.isEmpty() || delta == 0) return
         val cur = vm.selectedTrack?.let { s -> list.indexOfFirst { it.id == s.id } } ?: -1
@@ -121,6 +131,7 @@ class ViewModelControls(private val vm: DjViewModel) : DeckControls {
     }
 
     override fun browsePress() {
+        if (vm.sortMode) { vm.sortNext(); return }
         val t = vm.selectedTrack ?: return
         if (vm.previewTrack?.id == t.id) vm.togglePreview() else vm.preview(t)
     }
@@ -143,6 +154,7 @@ class ViewModelControls(private val vm: DjViewModel) : DeckControls {
     }
 
     override fun jog(deck: Int, delta: Int) {
+        if (vm.sortMode && deck == 0) { vm.sortScrub(delta * SORT_SCRUB_FRACTION_PER_TICK); return }
         if (!ok(deck) || delta == 0) return
         val d = vm.decks[deck]
         if (d.track == null || d.mode != NativeEngine.MODE_INTERNAL) return
@@ -184,5 +196,6 @@ class ViewModelControls(private val vm: DjViewModel) : DeckControls {
 
     private companion object {
         const val SCRUB_SECONDS_PER_TICK = 0.01
+        const val SORT_SCRUB_FRACTION_PER_TICK = 0.002
     }
 }
