@@ -128,10 +128,10 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 |---|---|---|---|---|---|---|---|---|
 | 61 | [T-053](tickets/T-053-tags-energy-and-word-search.md) | Tags and energy on tracks; search matches every word | P1 | M | sonnet | tab | — | NEEDS-HW-TEST |
 | 62 | [T-054](tickets/T-054-library-backup-and-restore.md) | Back up and restore crates, tags, energy, cues and grids | P1 | M | sonnet | tab | T-053 | NEEDS-HW-TEST |
-| 63 | [T-055](tickets/T-055-unsorted-view.md) | "Unsorted" view - tracks in no crate yet | P1 | S | sonnet | tab | — | TODO |
+| 63 | [T-055](tickets/T-055-unsorted-view.md) | "Unsorted" view - tracks in no crate yet | P1 | S | sonnet | tab | — | NEEDS-HW-TEST |
 | 64 | [T-056](tickets/T-056-file-everything-in-view.md) | Select everything in view; file into a crate or keep offline, with undo | P1 | S | sonnet | tab | — | NEEDS-HW-TEST |
 | 65 | [T-057](tickets/T-057-crate-rename-colour-move.md) | Rename and colour crates; move a track between crates | P2 | S | sonnet | tab | T-053 | TODO |
-| 66 | [T-058](tickets/T-058-sort-mode.md) | Sort mode - audition a queue and file with big buttons | P1 | L | sonnet | yes | T-053, T-055 | TODO |
+| 66 | [T-058](tickets/T-058-sort-mode.md) | Sort mode - audition a queue and file with big buttons | P1 | L | sonnet | yes | T-053, T-055 | NEEDS-HW-TEST |
 | 67 | [T-059](tickets/T-059-usb-export-many-crates-tags-rating-colour.md) | USB export: many crates as folders, tags/energy/colour, re-export | P1 | M | sonnet | yes | T-053, T-057 | TODO |
 | 68 | [T-060](tickets/T-060-rekordbox-import-tags-rating-colour.md) | rekordbox import reads comments, rating, label | P2 | S | sonnet | tab | T-053, T-059 | TODO |
 | 69 | [T-061](tickets/T-061-controller-sort-mode.md) | Drive sort mode from the controller | P2 | M | sonnet | yes | T-058 | TODO |

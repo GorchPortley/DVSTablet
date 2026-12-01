@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | tablet only | — |
+| NEEDS-HW-TEST | P1 | S | sonnet | low | tablet only | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
 `app/src/main/java/com/turntablet/dvs/data/Settings.kt`,
@@ -45,8 +45,14 @@ shrinks as Adrian works. Today the only views are All tracks or one crate
 - [ ] Filing a track from Unsorted removes it from the view and selects the next one.
 - [ ] Search and source filters narrow the Unsorted view.
 - [ ] Restart keeps Unsorted selected.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Tap Unsorted: count matches the library minus filed tracks.
 2. Highlight a track, tap `+` on a crate: it disappears, the next track is highlighted, the count drops by one.
+
+## Implementation notes (2026-11-30, Sonnet 5.5)
+- Files changed: Library.kt, Settings.kt, DjViewModel.kt, LibraryPane.kt, MainActivity.kt
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none. Bulk filing (T-047/T-056 `addSelectionToCrate`) refreshes the view and selects the first row. Unsorted applies to the flat/drilled track list only; grouped (artist/album...) rows are unfiltered.
+- Remaining acceptance boxes need the tablet.

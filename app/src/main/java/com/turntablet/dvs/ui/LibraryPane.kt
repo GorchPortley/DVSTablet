@@ -91,6 +91,9 @@ fun LibraryPane(
     onAddRekordbox: () -> Unit,
     onAnalyze: () -> Unit,
     onSelectCrate: (Crate?) -> Unit,
+    unsortedView: Boolean,
+    unsortedCount: Int,
+    onSelectUnsorted: () -> Unit,
     onCreateCrate: (String) -> Unit,
     onAddToCrate: (Crate) -> Unit,
     onSetBpm: (TrackEntry, Double) -> Unit,
@@ -313,6 +316,9 @@ fun LibraryPane(
         CrateBar(
             crates = crates.filter { it.kind == Crate.KIND_USER },
             active = activeCrate,
+            unsortedView = unsortedView,
+            unsortedCount = unsortedCount,
+            onSelectUnsorted = onSelectUnsorted,
             canAdd = selected != null,
             onSelectCrate = onSelectCrate,
             onCreateCrate = onCreateCrate,
@@ -1026,6 +1032,9 @@ private fun SelectionBar(
 private fun CrateBar(
     crates: List<Crate>,
     active: Crate?,
+    unsortedView: Boolean,
+    unsortedCount: Int,
+    onSelectUnsorted: () -> Unit,
     canAdd: Boolean,
     onSelectCrate: (Crate?) -> Unit,
     onCreateCrate: (String) -> Unit,
@@ -1058,7 +1067,10 @@ private fun CrateBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             item {
-                CrateChip("All tracks", active == null, false, { onSelectCrate(null) }, {}, false, null)
+                CrateChip("All tracks", active == null && !unsortedView, false, { onSelectCrate(null) }, {}, false, null)
+            }
+            item {
+                CrateChip("Unsorted ($unsortedCount)", unsortedView, false, onSelectUnsorted, {}, false, null)
             }
             items(crates, key = { it.id }) { c ->
                 CrateChip(

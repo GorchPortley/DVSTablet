@@ -168,6 +168,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var activeCrate by mutableStateOf<Crate?>(null)
         private set
+    /** "Unsorted" view (T-055): tracks in none of the user's crates. Exclusive with [activeCrate]. */
+    var unsortedView by mutableStateOf(false)
+        private set
+    var unsortedCount by mutableStateOf(0)
+        private set
+    /** After the next browse, select the first row (bulk filing out of Unsorted). */
+    private var selectFirstAfterBrowse = false
     var searchTerm by mutableStateOf("")
         private set
     var sortBy by mutableStateOf("artist")
@@ -297,6 +304,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         settings.putString(Settings.LIBRARY_DRILL, drill ?: "")
         settings.putLong(Settings.LIBRARY_SOURCE_ID, activeSource?.id ?: pendingSourceId)
         settings.putLong(Settings.LIBRARY_CRATE_ID, activeCrate?.id ?: pendingCrateId)
+        settings.putBool(Settings.LIBRARY_UNSORTED, unsortedView)
         settings.putString(Settings.LIBRARY_SORT, sortBy)
     }
 
@@ -396,6 +404,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         sortBy = settings.getString(Settings.LIBRARY_SORT, sortBy)
         pendingSourceId = settings.getLong(Settings.LIBRARY_SOURCE_ID, -1L)
         pendingCrateId = settings.getLong(Settings.LIBRARY_CRATE_ID, -1L)
+        unsortedView = settings.getBool(Settings.LIBRARY_UNSORTED, false)
+        if (unsortedView) pendingCrateId = -1L
         // A drilled playlist/collection is only reachable through its crate.
         if ((facet == "playlist" || facet == "collection") && pendingCrateId < 0) drill = null
         // The saved-device auto-connect lives in the last init block: it
@@ -799,11 +809,17 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             // A synced playlist was ordered on purpose, so the default sort
             // inside one is that order rather than by artist.
             val sort = if (sortBy == "artist" && crate?.kind == Crate.KIND_PLEX_PLAYLIST) "order" else sortBy
-            val list = library.browse(term, sort, src, crate?.id, field, d, only)
+            val list = library.browse(term, sort, src, crate?.id, field, d, only, unsortedView)
             // The query itself cannot be interrupted; drop its result if a
             // newer one has replaced it in the meantime.
             ensureActive()
-            withContext(Dispatchers.Main) { tracks = list }
+            withContext(Dispatchers.Main) {
+                tracks = list
+                if (selectFirstAfterBrowse) {
+                    selectFirstAfterBrowse = false
+                    if (unsortedView && list.isNotEmpty()) selectTrack(list.first())
+                }
+            }
         }
     }
 
@@ -827,6 +843,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         drill = g.name
         if (facet == "playlist" || facet == "collection") {
             activeCrate = crates.firstOrNull { it.id == g.id }
+            unsortedView = false
         }
         // The search was narrowing the groups. Carried over it would go on
         // to filter the tracks inside, and hide most of a playlist.
@@ -869,6 +886,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     fun selectSource(source: Source?) {
         pendingSourceId = -1L
         activeSource = source
+        if (unsortedView) refreshCrates()
         refreshLibrary()
     }
 
@@ -2307,8 +2325,10 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshCrates() {
         viewModelScope.launch(Dispatchers.IO) {
             val list = library.crates()
+            val unsorted = library.unsortedCount(activeSource?.id)
             withContext(Dispatchers.Main) {
                 crates = list
+                unsortedCount = unsorted
                 if (pendingCrateId >= 0) {
                     val saved = list.firstOrNull { it.id == pendingCrateId }
                     pendingCrateId = -1L
@@ -2333,6 +2353,17 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         pendingCrateId = -1L
         lastBatch = null
         activeCrate = crate
+        unsortedView = false
+        refreshLibrary()
+    }
+
+    fun selectUnsorted() {
+        pendingCrateId = -1L
+        lastBatch = null
+        // A synced playlist is only reached through its facet; leave that alone.
+        if (activeCrate?.kind == Crate.KIND_USER) activeCrate = null
+        unsortedView = true
+        refreshCrates()
         refreshLibrary()
     }
 
@@ -2390,8 +2421,11 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             if (id < 0) return@launch
             val added = library.addAllToCrate(id, picked.map { it.id })
             val list = library.crates()
+            val unsorted = library.unsortedCount(activeSource?.id)
             withContext(Dispatchers.Main) {
                 crates = list
+                unsortedCount = unsorted
+                if (unsortedView) { selectFirstAfterBrowse = true; refreshLibrary() }
                 val already = picked.size - added.size
                 scanStatus = "Filed ${added.size} tracks into ${crate?.name ?: newName.trim()}" +
                     if (already > 0) " ($already already there)" else ""
@@ -2443,9 +2477,19 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             library.addToCrate(crate.id, t.id)
             val list = library.crates()
+            val unsorted = library.unsortedCount(activeSource?.id)
             withContext(Dispatchers.Main) {
                 crates = list
+                unsortedCount = unsorted
                 scanStatus = "Added ${t.title} to ${crate.name}"
+                if (unsortedView && crate.kind == Crate.KIND_USER) {
+                    // The track leaves this view on refresh: move on to the row
+                    // below it (or the new last row).
+                    val i = tracks.indexOfFirst { it.id == t.id }
+                    val rest = tracks.filter { it.id != t.id }
+                    selectTrack(if (i < 0) rest.firstOrNull() else rest.getOrNull(i) ?: rest.lastOrNull())
+                    refreshLibrary()
+                }
             }
         }
     }

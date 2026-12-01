@@ -237,6 +237,9 @@ class Library(context: Context) {
     }
 
     companion object {
+        private const val UNSORTED_SQL = "NOT EXISTS (SELECT 1 FROM crate_tracks x " +
+            "JOIN crates c ON c.id = x.crate_id WHERE x.track_id = t.id AND c.kind = 0)"
+
         /** Browsable facets, mapped to their column. Doubles as the whitelist. */
         val groupColumns = mapOf(
             "artist" to "artist",
@@ -337,6 +340,8 @@ class Library(context: Context) {
         value: String? = null,
         /** When set, Plex tracks whose key is not in it are left out (the ON TABLET view). */
         onTablet: Set<String>? = null,
+        /** Only tracks in none of the user's own crates (T-055). */
+        unsortedOnly: Boolean = false,
     ): List<TrackEntry> {
         val order = when (sort) {
             // A synced playlist was put in an order on purpose; keep it.
@@ -375,6 +380,7 @@ class Library(context: Context) {
             where.append(" AND t.source_id = ?")
             args.add(sourceId.toString())
         }
+        if (unsortedOnly) where.append(" AND $UNSORTED_SQL")
         val join = if (crateId != null) {
             args.add(crateId.toString())
             "JOIN crate_tracks ct ON ct.track_id = t.id AND ct.crate_id = ?"
@@ -388,6 +394,15 @@ class Library(context: Context) {
             ordered.toTypedArray(),
         )
         return if (onTablet == null) rows else rows.filter { !it.isPlex || it.key in onTablet }
+    }
+
+    /** Tracks in no user crate (Plex playlists and collections do not count as filing). */
+    fun unsortedCount(sourceId: Long?): Int {
+        val sql = "SELECT COUNT(*) FROM tracks t WHERE $UNSORTED_SQL" +
+            if (sourceId != null) " AND t.source_id = ?" else ""
+        db.rawQuery(sql, if (sourceId != null) arrayOf(sourceId.toString()) else emptyArray()).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
     }
 
     /**
