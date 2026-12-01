@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | sonnet | medium | tablet only | — |
+| NEEDS-HW-TEST | P1 | M | sonnet | medium | tablet only | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
 `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`,
@@ -77,7 +77,7 @@ plain, space-separated `#words` - nothing that would look wrong on a CDJ screen.
 - [ ] Search `spy #peak` returns only rows matching both words; `e:4+` works; genre is now searchable.
 - [ ] Search inside an open crate still narrows that crate.
 - [ ] NRG sort works.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Verify
 - Build. Unit-test `setTags` normalisation if `RekordboxWriterTest`-style JVM tests can reach it; otherwise reason through ` #Peak,roller  peak` -> `#peak #roller`.
@@ -86,3 +86,8 @@ plain, space-separated `#words` - nothing that would look wrong on a CDJ screen.
 1. Select a track, set energy 4 and tags `peak, dread`. Restart the app: still there.
 2. RESCAN the folder: still there.
 3. Open a crate, search `#peak`: only tagged tracks in that crate. Search `e:4+`.
+
+## Implementation notes (2026-11-30, Sonnet 5.5)
+- Files changed: Library.kt (schema v5 + onUpgrade, TrackEntry tags/energy, setEnergy/setTags/topTags, top-level normaliseTags, word-by-word browse(), energy sort), DjViewModel.kt (quickTags, setSelectedEnergy, setSelectedTags), LibraryPane.kt (ENERGY/TAGS row in TrackEditBar, E column, NRG sort), MainActivity.kt (callbacks).
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: tapping a lit energy level clears it, done in the ViewModel. Normalisation of " #Peak,roller  peak" to "#peak #roller" reasoned through, not unit-tested. Tablet acceptance boxes left unticked. T-047/T-056 select mode and undo untouched.

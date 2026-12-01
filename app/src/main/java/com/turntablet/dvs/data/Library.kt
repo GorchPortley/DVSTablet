@@ -27,12 +27,22 @@ data class TrackEntry(
     val label: String = "",
     /** For a track that lives on a server: the path to fetch the file from. */
     val remote: String = "",
+    /** Plain space-separated `#words`, kept as written to the CDJ comments field. */
+    val tags: String = "",
+    /** 0 = not set, 1-5. Maps onto the rekordbox star rating. */
+    val energy: Int = 0,
 ) {
     val display: String get() = if (artist.isBlank()) title else "$artist - $title"
 
     /** True when the audio has to be fetched from a Plex server before it can be decoded. */
     val isPlex: Boolean get() = uri.startsWith("plex://")
 }
+
+/** Whitespace/comma separated words -> sorted, unique, lowercase `#word`s. */
+fun normaliseTags(raw: String): String =
+    raw.split(Regex("[\\s,]+")).filter { it.isNotEmpty() }
+        .map { if (it.startsWith("#")) it.lowercase() else "#" + it.lowercase() }
+        .filter { it.length > 1 }.toSortedSet().joinToString(" ")
 
 data class CuePoint(val index: Int, val position: Double, val label: String = "")
 
@@ -81,7 +91,7 @@ data class Source(
  */
 class Library(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 4) {
+    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 5) {
         init {
             // WAL so the UI and analysis keep reading while an import batch commits.
             setWriteAheadLoggingEnabled(true)
@@ -108,7 +118,9 @@ class Library(context: Context) {
                   added_at INTEGER NOT NULL DEFAULT 0,
                   source_id INTEGER NOT NULL DEFAULT 0,
                   label TEXT NOT NULL DEFAULT '',
-                  remote TEXT NOT NULL DEFAULT ''
+                  remote TEXT NOT NULL DEFAULT '',
+                  tags TEXT NOT NULL DEFAULT '',
+                  energy INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent(),
             )
@@ -198,6 +210,10 @@ class Library(context: Context) {
                 db.execSQL("ALTER TABLE crates ADD COLUMN kind INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE crates ADD COLUMN source_id INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE crates ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+            }
+            if (oldVersion < 5) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN energy INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
@@ -331,16 +347,24 @@ class Library(context: Context) {
             "bpm" -> "t.bpm"
             "added" -> "t.added_at DESC"
             "album" -> "t.album COLLATE NOCASE, t.title COLLATE NOCASE"
+            "energy" -> "t.energy DESC, t.artist COLLATE NOCASE, t.title COLLATE NOCASE"
             else -> "t.artist COLLATE NOCASE, t.title COLLATE NOCASE"
         }
         val where = StringBuilder()
         val args = mutableListOf<String>()
-        if (term.isNotBlank()) {
+        for (word in term.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+            val e = Regex("(?i)e:([0-5])(\\+?)").matchEntire(word)
+            if (e != null) {
+                where.append(if (e.groupValues[2].isEmpty()) " AND t.energy = ?" else " AND t.energy >= ?")
+                args.add(e.groupValues[1])
+                continue
+            }
             where.append(
-                " AND (t.title LIKE ? OR t.artist LIKE ? OR t.album LIKE ? OR t.label LIKE ?)",
+                " AND (t.title LIKE ? OR t.artist LIKE ? OR t.album LIKE ? OR t.label LIKE ?" +
+                    " OR t.genre LIKE ? OR t.tags LIKE ?)",
             )
-            val like = "%${term.trim()}%"
-            repeat(4) { args.add(like) }
+            val like = "%$word%"
+            repeat(6) { args.add(like) }
         }
         val col = groupColumns[field]
         if (col != null && value != null) {
@@ -463,6 +487,8 @@ class Library(context: Context) {
             val sourceId = c.getColumnIndexOrThrow("source_id")
             val label = c.getColumnIndexOrThrow("label")
             val remote = c.getColumnIndexOrThrow("remote")
+            val tags = c.getColumnIndexOrThrow("tags")
+            val energy = c.getColumnIndexOrThrow("energy")
             while (c.moveToNext()) {
                 out.add(
                     TrackEntry(
@@ -484,11 +510,37 @@ class Library(context: Context) {
                         sourceId = c.getLong(sourceId),
                         label = c.getString(label),
                         remote = c.getString(remote),
+                        tags = c.getString(tags),
+                        energy = c.getInt(energy),
                     ),
                 )
             }
         }
         return out
+    }
+
+    fun setEnergy(id: Long, energy: Int) {
+        val v = ContentValues().apply { put("energy", energy.coerceIn(0, 5)) }
+        db.update("tracks", v, "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Stores [tags] normalised; returns the stored string. */
+    fun setTags(id: Long, tags: String): String {
+        val clean = normaliseTags(tags)
+        val v = ContentValues().apply { put("tags", clean) }
+        db.update("tracks", v, "id = ?", arrayOf(id.toString()))
+        return clean
+    }
+
+    /** The [n] most used tags, commonest first. */
+    fun topTags(n: Int): List<String> {
+        val counts = HashMap<String, Int>()
+        db.rawQuery("SELECT tags FROM tracks WHERE tags != ''", null).use { c ->
+            while (c.moveToNext()) {
+                for (t in c.getString(0).split(' ')) if (t.isNotEmpty()) counts[t] = (counts[t] ?: 0) + 1
+            }
+        }
+        return counts.entries.sortedWith(compareBy({ -it.value }, { it.key })).take(n).map { it.key }
     }
 
     // ---- cue points -----------------------------------------------------

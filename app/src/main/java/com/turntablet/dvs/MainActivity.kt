@@ -429,6 +429,9 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 onNudgeGrid = vm::nudgeGrid,
                 onNudgeGridBeats = vm::nudgeGridBeats,
                 onReanalyze = vm::reanalyze,
+                quickTags = vm.quickTags,
+                onSetEnergy = vm::setSelectedEnergy,
+                onSetTags = vm::setSelectedTags,
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         }

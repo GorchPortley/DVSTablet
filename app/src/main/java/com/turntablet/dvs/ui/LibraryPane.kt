@@ -13,7 +13,11 @@ import androidx.compose.ui.window.Popup
 import java.text.Normalizer
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,6 +98,9 @@ fun LibraryPane(
     onNudgeGrid: (TrackEntry, Double) -> Unit,
     onNudgeGridBeats: (TrackEntry, Double) -> Unit,
     onReanalyze: (TrackEntry) -> Unit,
+    quickTags: List<String>,
+    onSetEnergy: (Int) -> Unit,
+    onSetTags: (String) -> Unit,
     selectedWaveform: Waveform?,
     previewAnchor: Double,
     onPreviewAnchor: (Double) -> Unit,
@@ -190,7 +197,7 @@ fun LibraryPane(
             }
 
             Spacer(Modifier.width(8.dp))
-            listOf("artist" to "ARTIST", "title" to "TITLE", "key" to "KEY", "bpm" to "BPM", "added" to "ADDED")
+            listOf("artist" to "ARTIST", "title" to "TITLE", "key" to "KEY", "bpm" to "BPM", "energy" to "NRG", "added" to "ADDED")
                 .forEach { (key, label) ->
                     Box(
                         modifier = Modifier
@@ -340,6 +347,9 @@ fun LibraryPane(
                 onNudgeGrid = onNudgeGrid,
                 onNudgeGridBeats = onNudgeGridBeats,
                 onReanalyze = onReanalyze,
+                quickTags = quickTags,
+                onSetEnergy = onSetEnergy,
+                onSetTags = onSetTags,
                 waveform = selectedWaveform,
                 previewAnchor = previewAnchor,
                 onPreviewAnchor = onPreviewAnchor,
@@ -365,6 +375,7 @@ fun LibraryPane(
             Text("ARTIST", Modifier.weight(2f), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("KEY", Modifier.width(44.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("BPM", Modifier.width(52.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text("E", Modifier.width(20.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("TIME", Modifier.width(52.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(96.dp + ALPHA_STRIP_GUTTER))
         }
@@ -1189,6 +1200,9 @@ private fun TrackEditBar(
     onNudgeGrid: (TrackEntry, Double) -> Unit,
     onNudgeGridBeats: (TrackEntry, Double) -> Unit,
     onReanalyze: (TrackEntry) -> Unit,
+    quickTags: List<String>,
+    onSetEnergy: (Int) -> Unit,
+    onSetTags: (String) -> Unit,
     waveform: Waveform?,
     previewAnchor: Double,
     onPreviewAnchor: (Double) -> Unit,
@@ -1339,6 +1353,103 @@ private fun TrackEditBar(
         Spacer(Modifier.width(8.dp))
         ToolbarButton("RE-ANALYSE") { onReanalyze(track) }
     }
+    // Energy and tags: both travel with a rekordbox export (star rating, comments).
+    var tagText by remember(track.id, track.tags) { mutableStateOf(track.tags) }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("ENERGY", color = Palette.TextDim, fontSize = 9.sp)
+        Spacer(Modifier.width(4.dp))
+        for (n in 1..5) {
+            val lit = track.energy == n
+            Box(
+                modifier = Modifier
+                    .padding(end = 3.dp)
+                    .width(30.dp)
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (lit) Palette.Accent.copy(alpha = 0.25f) else Palette.Panel)
+                    .border(
+                        1.dp, if (lit) Palette.Accent else Palette.Border, RoundedCornerShape(5.dp),
+                    )
+                    .clickable { onSetEnergy(n) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    n.toString(),
+                    color = if (lit) Palette.Accent else Palette.Text,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text("TAGS", color = Palette.TextDim, fontSize = 9.sp)
+        Spacer(Modifier.width(4.dp))
+        val focus = LocalFocusManager.current
+        var hadFocus by remember(track.id) { mutableStateOf(false) }
+        Box(
+            modifier = Modifier
+                .width(220.dp)
+                .height(28.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(Palette.Background)
+                .border(1.dp, Palette.Border, RoundedCornerShape(5.dp))
+                .padding(horizontal = 6.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            BasicTextField(
+                value = tagText,
+                onValueChange = { tagText = it },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { onSetTags(tagText); focus.clearFocus() }),
+                textStyle = TextStyle(color = Palette.Text, fontSize = 12.sp),
+                cursorBrush = SolidColor(Palette.Accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged {
+                        if (hadFocus && !it.isFocused) onSetTags(tagText)
+                        hadFocus = it.isFocused
+                    },
+                decorationBox = { inner ->
+                    if (tagText.isEmpty()) {
+                        Text("peak, roller...", color = Palette.TextDim, fontSize = 11.sp)
+                    }
+                    inner()
+                },
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        val mine = track.tags.split(' ').filter { it.isNotEmpty() }
+        for (tag in quickTags) {
+            val on = tag in mine
+            Box(
+                modifier = Modifier
+                    .padding(end = 3.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (on) Palette.Accent.copy(alpha = 0.25f) else Palette.Panel)
+                    .border(
+                        1.dp, if (on) Palette.Accent else Palette.Border, RoundedCornerShape(5.dp),
+                    )
+                    .clickable {
+                        onSetTags((if (on) mine - tag else mine + tag).joinToString(" "))
+                    }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    tag,
+                    color = if (on) Palette.Accent else Palette.Text,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
     }
 }
 
@@ -1431,6 +1542,13 @@ private fun TrackRow(
             if (track.bpm > 0) "%.1f".format(track.bpm) else "—",
             Modifier.width(52.dp),
             if (track.analyzed) Palette.Text else Palette.TextDim,
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+        )
+        Text(
+            if (track.energy > 0) track.energy.toString() else "",
+            Modifier.width(20.dp),
+            Palette.Accent,
             fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
         )

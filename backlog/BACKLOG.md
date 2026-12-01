@@ -126,7 +126,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 61 | [T-053](tickets/T-053-tags-energy-and-word-search.md) | Tags and energy on tracks; search matches every word | P1 | M | sonnet | tab | — | TODO |
+| 61 | [T-053](tickets/T-053-tags-energy-and-word-search.md) | Tags and energy on tracks; search matches every word | P1 | M | sonnet | tab | — | NEEDS-HW-TEST |
 | 62 | [T-054](tickets/T-054-library-backup-and-restore.md) | Back up and restore crates, tags, energy, cues and grids | P1 | M | sonnet | tab | T-053 | TODO |
 | 63 | [T-055](tickets/T-055-unsorted-view.md) | "Unsorted" view - tracks in no crate yet | P1 | S | sonnet | tab | — | TODO |
 | 64 | [T-056](tickets/T-056-file-everything-in-view.md) | Select everything in view; file into a crate or keep offline, with undo | P1 | S | sonnet | tab | — | NEEDS-HW-TEST |

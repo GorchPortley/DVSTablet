@@ -32,6 +32,7 @@ import com.turntablet.dvs.data.Scanner
 import com.turntablet.dvs.data.Settings
 import com.turntablet.dvs.data.TrackEntry
 import com.turntablet.dvs.data.Waveform
+import com.turntablet.dvs.data.normaliseTags
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -1109,10 +1110,46 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         previewAnchor = seconds.coerceAtLeast(0.0)
     }
 
+    /** The most used tags, for the quick-tag chips in the track editor. */
+    var quickTags by mutableStateOf<List<String>>(emptyList())
+        private set
+
+    private fun refreshQuickTags() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val top = library.topTags(8)
+            withContext(Dispatchers.Main) { quickTags = top }
+        }
+    }
+
+    /** Energy 0-5 for the selected track; tapping the lit level again clears it. */
+    fun setSelectedEnergy(level: Int) {
+        val t = selectedTrack ?: return
+        val value = if (level == t.energy) 0 else level.coerceIn(0, 5)
+        selectedTrack = t.copy(energy = value)
+        viewModelScope.launch(dbWriter) {
+            library.setEnergy(t.id, value)
+            withContext(Dispatchers.Main) { refreshLibrary() }
+        }
+    }
+
+    /** Replaces the selected track's tags; the stored form is normalised. */
+    fun setSelectedTags(raw: String) {
+        val t = selectedTrack ?: return
+        val clean = normaliseTags(raw)
+        if (clean == t.tags) return
+        selectedTrack = t.copy(tags = clean)
+        viewModelScope.launch(dbWriter) {
+            library.setTags(t.id, clean)
+            withContext(Dispatchers.Main) { refreshLibrary() }
+            refreshQuickTags()
+        }
+    }
+
     fun selectTrack(t: TrackEntry?) {
         selectedTrack = t
         selectedWaveform = null
         if (t == null) return
+        refreshQuickTags()
         previewAnchor = t.firstBeat
         prefetchJob?.cancel()
         prefetchJob = viewModelScope.launch(Dispatchers.IO) {
