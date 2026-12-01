@@ -733,6 +733,17 @@ class Library(context: Context) {
         return out
     }
 
+    /** Ids of the user crates that hold [trackId]. */
+    fun cratesOf(trackId: Long): List<Long> {
+        val out = ArrayList<Long>()
+        db.rawQuery(
+            "SELECT ct.crate_id FROM crate_tracks ct JOIN crates c ON c.id = ct.crate_id " +
+                "WHERE ct.track_id = ? AND c.kind = ?",
+            arrayOf(trackId.toString(), Crate.KIND_USER.toString()),
+        ).use { c -> while (c.moveToNext()) out.add(c.getLong(0)) }
+        return out
+    }
+
     fun removeFromCrate(crateId: Long, trackId: Long) {
         db.delete(
             "crate_tracks", "crate_id = ? AND track_id = ?",

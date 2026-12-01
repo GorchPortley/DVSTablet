@@ -1350,12 +1350,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      * Auditions [t] on the preview player. Decodes first if it has to, the
      * same as loading a deck, so a track picked straight off a stick works.
      */
-    fun preview(t: TrackEntry) {
+    fun preview(t: TrackEntry, startAt: Double = 0.0) {
         if (previewPair < 0) {
             scanStatus = "Pick a preview output in Setup first"
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        previewJob?.cancel()
+        previewJob = viewModelScope.launch(Dispatchers.IO) {
             val ready = ensureDecoded(t)
             if (ready == null) {
                 withContext(Dispatchers.Main) { scanStatus = "Could not decode ${t.title}" }
@@ -1366,12 +1367,16 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 if (ok) {
                     previewTrack = ready
                     NativeEngine.nativePreviewPlay(true)
+                    val dur = if (ready.duration > 0) ready.duration else t.duration
+                    if (startAt > 0.0 && dur > 0) NativeEngine.nativePreviewCueTo(startAt.coerceIn(0.0, 1.0) * dur)
                 } else {
                     scanStatus = "Could not preview ${t.title}"
                 }
             }
         }
     }
+
+    private var previewJob: Job? = null
 
     fun togglePreview() {
         if (previewTrack == null) return
@@ -2318,6 +2323,169 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             refreshCrates()
             refreshLibrary()
         }
+    }
+
+    // ---- sort mode (T-058) ------------------------------------------------
+
+    private sealed class SortAction(val index: Int) {
+        class CrateOp(index: Int, val crateId: Long, val added: Boolean) : SortAction(index)
+        class EnergyOp(index: Int, val before: Int) : SortAction(index)
+        class TagsOp(index: Int, val before: String) : SortAction(index)
+    }
+
+    var sortMode by mutableStateOf(false)
+        private set
+
+    /** Snapshot of the list when SORT was pressed; never re-queried while sorting. */
+    var sortQueue by mutableStateOf<List<TrackEntry>>(emptyList())
+        private set
+    var sortIndex by mutableStateOf(0)
+        private set
+
+    /** User crates the current queue track is in. */
+    var sortCrateIds by mutableStateOf<Set<Long>>(emptySet())
+        private set
+    var sortAutoNext by mutableStateOf(settings.getBool(Settings.SORT_AUTO_NEXT, true))
+        private set
+
+    /** Where the preview starts, percent of the track. */
+    var sortStartPct by mutableStateOf(settings.getInt(Settings.SORT_START_PCT, 33))
+        private set
+    var sortCanUndo by mutableStateOf(false)
+        private set
+
+    private val sortUndoStack = ArrayDeque<SortAction>()
+    private var sortAdvanceJob: Job? = null
+
+    fun startSort() {
+        val q = tracks
+        if (q.isEmpty()) return
+        sortQueue = q
+        sortUndoStack.clear()
+        sortCanUndo = false
+        sortMode = true
+        sortLoad(0)
+    }
+
+    private fun sortLoad(i: Int) {
+        sortAdvanceJob?.cancel()
+        val t = sortQueue.getOrNull(i) ?: return
+        sortIndex = i
+        sortCrateIds = emptySet()
+        selectTrack(t)
+        if (previewPair >= 0) preview(t, sortStartPct / 100.0) else stopPreview()
+        viewModelScope.launch(Dispatchers.IO) {
+            val ids = library.cratesOf(t.id).toSet()
+            withContext(Dispatchers.Main) { if (sortIndex == i) sortCrateIds = ids }
+        }
+    }
+
+    fun sortNext() {
+        if (!sortMode) return
+        if (sortIndex + 1 >= sortQueue.size) sortDone() else sortLoad(sortIndex + 1)
+    }
+
+    fun sortBack() {
+        if (sortMode && sortIndex > 0) sortLoad(sortIndex - 1)
+    }
+
+    fun sortToggleAutoNext() {
+        sortAutoNext = !sortAutoNext
+        settings.putBool(Settings.SORT_AUTO_NEXT, sortAutoNext)
+    }
+
+    fun sortCycleStart() {
+        val steps = listOf(0, 15, 33, 50)
+        sortStartPct = steps[(steps.indexOf(sortStartPct) + 1) % steps.size]
+        settings.putInt(Settings.SORT_START_PCT, sortStartPct)
+    }
+
+    private fun sortPush(a: SortAction) {
+        sortUndoStack.addLast(a)
+        sortCanUndo = true
+    }
+
+    private fun sortReplace(i: Int, t: TrackEntry) {
+        sortQueue = sortQueue.mapIndexed { n, old -> if (n == i) t else old }
+        if (i == sortIndex && selectedTrack?.id == t.id) selectedTrack = t
+    }
+
+    fun sortToggleCrate(crate: Crate) {
+        val i = sortIndex
+        val t = sortQueue.getOrNull(i) ?: return
+        if (crate.kind != Crate.KIND_USER) return
+        val add = crate.id !in sortCrateIds
+        sortAdvanceJob?.cancel()
+        sortCrateIds = if (add) sortCrateIds + crate.id else sortCrateIds - crate.id
+        sortPush(SortAction.CrateOp(i, crate.id, add))
+        viewModelScope.launch(dbWriter) {
+            if (add) library.addToCrate(crate.id, t.id) else library.removeFromCrate(crate.id, t.id)
+        }
+        if (add && sortAutoNext) {
+            sortAdvanceJob = viewModelScope.launch {
+                delay(300)
+                if (sortIndex == i) sortNext()
+            }
+        }
+    }
+
+    fun sortEnergy(level: Int) {
+        val i = sortIndex
+        val t = sortQueue.getOrNull(i) ?: return
+        val value = if (level == t.energy) 0 else level.coerceIn(0, 5)
+        sortAdvanceJob?.cancel()
+        sortPush(SortAction.EnergyOp(i, t.energy))
+        sortReplace(i, t.copy(energy = value))
+        viewModelScope.launch(dbWriter) { library.setEnergy(t.id, value) }
+    }
+
+    /** Replaces the queue track's tags; [raw] is normalised the same way as the editor's. */
+    fun sortTags(raw: String) {
+        val i = sortIndex
+        val t = sortQueue.getOrNull(i) ?: return
+        val clean = normaliseTags(raw)
+        if (clean == t.tags) return
+        sortAdvanceJob?.cancel()
+        sortPush(SortAction.TagsOp(i, t.tags))
+        sortReplace(i, t.copy(tags = clean))
+        viewModelScope.launch(dbWriter) {
+            library.setTags(t.id, clean)
+            refreshQuickTags()
+        }
+    }
+
+    fun sortUndo() {
+        val a = sortUndoStack.removeLastOrNull() ?: return
+        sortCanUndo = sortUndoStack.isNotEmpty()
+        sortAdvanceJob?.cancel()
+        val t = sortQueue.getOrNull(a.index) ?: return
+        when (a) {
+            is SortAction.CrateOp -> viewModelScope.launch(dbWriter) {
+                if (a.added) library.removeFromCrate(a.crateId, t.id) else library.addToCrate(a.crateId, t.id)
+                val ids = library.cratesOf(t.id).toSet()
+                withContext(Dispatchers.Main) { if (sortMode && sortIndex == a.index) sortCrateIds = ids }
+            }
+            is SortAction.EnergyOp -> {
+                sortReplace(a.index, t.copy(energy = a.before))
+                viewModelScope.launch(dbWriter) { library.setEnergy(t.id, a.before) }
+            }
+            is SortAction.TagsOp -> {
+                sortReplace(a.index, t.copy(tags = a.before))
+                viewModelScope.launch(dbWriter) { library.setTags(t.id, a.before) }
+            }
+        }
+        if (a.index != sortIndex) sortLoad(a.index)
+    }
+
+    fun sortDone() {
+        sortAdvanceJob?.cancel()
+        sortMode = false
+        stopPreview()
+        sortQueue = emptyList()
+        sortUndoStack.clear()
+        sortCanUndo = false
+        refreshCrates()
+        refreshLibrary()
     }
 
     // ---- crates ---------------------------------------------------------

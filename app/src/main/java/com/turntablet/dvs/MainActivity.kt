@@ -384,6 +384,7 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 unsortedView = vm.unsortedView,
                 unsortedCount = vm.unsortedCount,
                 onSelectUnsorted = vm::selectUnsorted,
+                onStartSort = vm::startSort,
                 onCreateCrate = vm::createCrate,
                 onAddToCrate = vm::addSelectedToCrate,
                 onSetBpm = vm::setTrackBpm,
@@ -452,6 +453,10 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 modifier = Modifier.fillMaxWidth().weight(1f),
             )
         }
+    }
+
+    if (vm.sortMode) {
+        com.turntablet.dvs.ui.SortScreen(vm)
     }
 
     if (showPlex) {

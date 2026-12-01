@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | L | sonnet | medium | yes | T-053, T-055 |
+| NEEDS-HW-TEST | P1 | L | sonnet | medium | yes | T-053, T-055 |
 
 **Files you may touch:** new `app/src/main/java/com/turntablet/dvs/ui/SortScreen.kt`,
 `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
@@ -64,8 +64,13 @@ turns sorting into "listen -> tap -> next".
 - [ ] Energy and tags save without advancing; UNDO reverts each kind of action.
 - [ ] DONE returns to the library with counts updated.
 - [ ] Works (silently) with no preview output configured.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Preview output set, open Unsorted, SORT. Each track starts about a third in through the preview output.
 2. File 10 tracks with the crate buttons; set energy on a few; UNDO twice. DONE: Unsorted count dropped by the number filed.
+
+## Implementation notes (2026-11-30, Sonnet 5.5)
+- Files changed: ui/SortScreen.kt (new), DjViewModel.kt, data/Library.kt (`cratesOf`), ui/LibraryPane.kt (SORT button), MainActivity.kt (shows the screen), data/Settings.kt (two key constants, SORT_AUTO_NEXT / SORT_START_PCT).
+- Build: BUILD SUCCESSFUL; tools/test.ps1 66 run, 0 failed.
+- Deviations from the ticket: Settings.kt touched for the two key declarations (not in the file list). `preview()` gained an optional `startAt` and now cancels a still-loading earlier preview. Start position is a percent cycled by a START chip (0/15/33/50, default 33). SortScreen is a full-screen Dialog. Crate colour palette duplicated from LibraryPane (private there). Untested on device.

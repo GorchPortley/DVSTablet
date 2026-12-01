@@ -96,6 +96,8 @@ fun LibraryPane(
     unsortedView: Boolean,
     unsortedCount: Int,
     onSelectUnsorted: () -> Unit,
+    /** Open sort mode on the current track list (T-058). */
+    onStartSort: () -> Unit = {},
     onCreateCrate: (String) -> Unit,
     onAddToCrate: (Crate) -> Unit,
     onSetBpm: (TrackEntry, Double) -> Unit,
@@ -241,6 +243,10 @@ fun LibraryPane(
             Spacer(Modifier.width(4.dp))
             if (!selectMode && !showingGroups && tracks.isNotEmpty()) {
                 ToolbarButton("SELECT ALL") { onSelectAll(tracks, true) }
+                Spacer(Modifier.width(4.dp))
+            }
+            if (!selectMode && !showingGroups && tracks.isNotEmpty()) {
+                ToolbarButton("SORT", onStartSort)
                 Spacer(Modifier.width(4.dp))
             }
             if (canUndoBatch) {

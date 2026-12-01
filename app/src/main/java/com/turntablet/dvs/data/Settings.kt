@@ -34,6 +34,8 @@ class Settings(context: Context) {
         const val LIBRARY_ON_TABLET = "library_on_tablet"
         const val LIBRARY_SCROLL = "library_scroll"
         const val LIBRARY_VIEW = "library_view"
+        const val SORT_AUTO_NEXT = "sort_auto_next"
+        const val SORT_START_PCT = "sort_start_pct"
         const val ZOOM_SECONDS = "zoom_seconds"
         const val OUTPUT_INTERNAL_MIXER = "output_internal_mixer"
 
