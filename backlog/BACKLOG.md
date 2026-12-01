@@ -117,6 +117,8 @@ HW column: **yes** = needs the Audio 8 + decks · **tab** = needs the tablet onl
 | 55 | [T-044](tickets/T-044-engine-safety-fixes.md) | Engine, player and driver safety fixes | P2 | M | opus | yes | — | NEEDS-HW-TEST |
 | 56 | [T-045](tickets/T-045-library-import-fixes.md) | Library and rekordbox import fixes | P2 | M | sonnet | tab | — | NEEDS-HW-TEST |
 | 57 | [T-050](tickets/T-050-pioneer-followups.md) | Pioneer DJM: replug reconnect, live routing, DJM-850 | P2 | S | sonnet | yes | — | NEEDS-HW-TEST |
+| 59 | [T-051](tickets/T-051-cold-start-usb-crash.md) | Crash on open with the Audio 8 already plugged in | P0 | S | opus | yes | — | NEEDS-HW-TEST |
+| 60 | [T-052](tickets/T-052-instant-doubles.md) | Instant doubles | P1 | S | sonnet | tab | — | TODO |
 | 58 | [T-046](tickets/T-046-ui-and-build-polish.md) | UI and build polish | P3 | M | sonnet | tab | T-047 | NEEDS-HW-TEST |
 
 ## Not ticketed
