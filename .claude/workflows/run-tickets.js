@@ -9,7 +9,7 @@ export const meta = {
   ],
 }
 
-const ROOT = 'C:\\Users\\Adrian\\Documents\\Projects\\DVSTablet'
+const ROOT = 'D:\\Documents\\Projects\\DVSTablet'
 const opts = Array.isArray(args) ? { ids: args }
   : typeof args === 'string' ? { ids: args.split(/[\s,]+/).filter(Boolean) }
   : (args || {})
