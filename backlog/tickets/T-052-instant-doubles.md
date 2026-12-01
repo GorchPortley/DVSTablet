@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P1 | S | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`,
 `app/src/main/java/com/turntablet/dvs/ui/DeckPanel.kt`, `app/src/main/java/com/turntablet/dvs/MainActivity.kt` (wiring),
@@ -32,9 +32,14 @@ position, tempo and play state, like Serato.
 - Touch the audio thread or add JNI functions. Change how a normal load works for other tracks.
 
 ## Acceptance
-- [ ] Build passes; DOUBLE and same-track load call the same code path.
+- [x] Build passes; DOUBLE and same-track load call the same code path.
 
 ## Hardware test (Adrian)
 1. INT mode, deck 1 playing: press DOUBLE on deck 2. Deck 2 plays the same track in phase (no flam), same pitch.
 2. Load the track that is on deck 1 from the library onto deck 2: same result.
 3. Deck 2 in REL with the record playing: DOUBLE lands at deck 1's position and follows the record from there.
+
+## Implementation notes (2026-11-30, sonnet)
+- Files changed: DjViewModel.kt (instantDouble, doubleSourceFor, copyDeckState, loadToDeck overload), ui/DeckPanel.kt (DOUBLE pill), MainActivity.kt (wiring)
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none. With more than 2 decks the source is the playing one, else the lowest-index loaded one (no "most recently played" tracking). Pitch and play state are copied in INT only; REL copies position and loop.

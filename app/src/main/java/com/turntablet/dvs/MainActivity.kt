@@ -564,6 +564,8 @@ private fun DeckPanelFor(vm: DjViewModel, index: Int, modifier: Modifier = Modif
         onLoadRequested = {
             vm.selectedTrack?.let { vm.loadToDeck(index, it) }
         },
+        canDouble = vm.decks.any { it.index != index && it.loaded && !it.loading && it.track != null },
+        onDouble = { vm.instantDouble(index) },
         onModeChange = { vm.setMode(index, it) },
         onCueTap = { vm.jumpToCue(index, it) },
         onCueLongPress = { i ->
