@@ -63,6 +63,22 @@ class RekordboxWriterTest {
     }
 
     @Test
+    fun commentRatingColourLabel_roundTrip() {
+        val t = track(1, "Tagged").copy(label = "Kompakt", comment = "great opener #peak #warm", rating = 4, color = 3)
+        val u = track(2, "Plain").copy(rating = 9, color = 20)
+        val back = RekordboxPdb.parse(RekordboxPdbWriter.write(listOf(t, u), emptyList())).sortedBy { it.id }
+        assertEquals("Kompakt", back[0].label)
+        assertEquals("great opener #peak #warm", back[0].comment)
+        assertEquals(4, back[0].rating)
+        assertEquals(3, back[0].color)
+        assertEquals("", back[1].label)
+        assertEquals(5, back[1].rating)
+        assertEquals(8, back[1].color)
+        assertEquals("#peak #warm", RekordboxImporter.hashTags(back[0].comment))
+        assertEquals("", RekordboxImporter.hashTags("no tags here, email a#b"))
+    }
+
+    @Test
     fun manyTracks_spanSeveralPagesAndGroups() {
         val tracks = (1..700).map { track(it, "Track number $it with a fairly long title") }
         val pdb = RekordboxPdbWriter.write(tracks, listOf(RekordboxPdbWriter.Playlist(1, "All", tracks.map { it.id })))

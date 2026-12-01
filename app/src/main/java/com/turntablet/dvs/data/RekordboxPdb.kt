@@ -36,6 +36,13 @@ object RekordboxPdb {
         val filePath: String,
         /** Path to the ANLZ file holding the beat grid and cues, or empty. */
         val analyzePath: String,
+        /** The COMMENTS field; our tags are written here as `#words`. */
+        val comment: String = "",
+        /** Star rating 0-5. */
+        val rating: Int = 0,
+        /** rekordbox colour id 0-8. */
+        val color: Int = 0,
+        val label: String = "",
     )
 
     // Table type ids from the page_type enum.
@@ -43,6 +50,7 @@ object RekordboxPdb {
     private const val T_GENRES = 1
     private const val T_ARTISTS = 2
     private const val T_ALBUMS = 3
+    private const val T_LABELS = 4
     private const val T_KEYS = 5
     private const val T_PLAYLIST_TREE = 7
     private const val T_PLAYLIST_ENTRIES = 8
@@ -257,6 +265,7 @@ object RekordboxPdb {
         }
 
         val genres = simpleNames(bytes, lenPage, tables, T_GENRES, 4)
+        val labels = simpleNames(bytes, lenPage, tables, T_LABELS, 4)
         // key_row carries the id twice before the name.
         val keys = simpleNames(bytes, lenPage, tables, T_KEYS, 8)
         val artists = shiftedNames(bytes, lenPage, tables, T_ARTISTS, 4, 0x09, 0x0a)
@@ -286,6 +295,10 @@ object RekordboxPdb {
                         sampleRate = u4(bytes, row + 0x08),
                         filePath = path,
                         analyzePath = str(14),
+                        comment = str(16),
+                        rating = u1(bytes, row + 0x59).coerceIn(0, 5),
+                        color = u1(bytes, row + 0x58).coerceIn(0, 8),
+                        label = labels[u4(bytes, row + 0x28)] ?: "",
                     ),
                 )
             }

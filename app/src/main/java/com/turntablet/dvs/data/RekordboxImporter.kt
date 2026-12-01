@@ -36,7 +36,15 @@ object RekordboxImporter {
         val haveGrid: Boolean,
         val hasCues: Boolean,
         val cueWrites: List<CueWrite>,
+        val rating: Int = 0,
+        val commentTags: String = "",
     )
+
+    /** The `#words` in a rekordbox comment, normalised; other text is ignored. */
+    fun hashTags(comment: String): String =
+        normaliseTags(
+            Regex("(?:^|\\s)(#[^\\s#,]+)").findAll(comment).joinToString(" ") { it.groupValues[1] },
+        )
 
     data class Result(
         val added: Int,
@@ -287,12 +295,17 @@ object RekordboxImporter {
             if (pending.isEmpty()) return
             library.inTransaction {
                 for (p in pending) {
+                    val before = library.findByUri(p.entry.uri)
                     val rowId = library.upsertTrack(p.entry)
                     added++
                     if (p.haveGrid) withGrid++
                     if (rowId <= 0) continue
                     idMap[p.rekordboxId] = rowId
                     for (w in p.cueWrites) library.setCue(rowId, w.slot, w.time, w.label)
+                    // Fill only what the user has not set: energy when unrated,
+                    // tags unioned with what is there.
+                    if (p.rating > 0 && (before?.energy ?: 0) == 0) library.setEnergy(rowId, p.rating)
+                    if (p.commentTags.isNotEmpty()) library.setTags(rowId, ((before?.tags ?: "") + " " + p.commentTags).trim())
                     if (p.hasCues) withCues++
                 }
             }
@@ -375,6 +388,7 @@ object RekordboxImporter {
                 analyzed = haveGrid || (existing?.analyzed ?: false),
                 addedAt = existing?.addedAt ?: System.currentTimeMillis(),
                 sourceId = sourceId,
+                label = t.label.ifEmpty { existing?.label ?: "" },
             )
 
             val cues = analysis?.cues.orEmpty()
@@ -396,7 +410,7 @@ object RekordboxImporter {
                 }
             }
 
-            pending.add(Prepared(t.id, entry, haveGrid, cues.isNotEmpty(), cueWrites))
+            pending.add(Prepared(t.id, entry, haveGrid, cues.isNotEmpty(), cueWrites, t.rating, hashTags(t.comment)))
             if (pending.size >= CHUNK) flush()
         }
         flush()

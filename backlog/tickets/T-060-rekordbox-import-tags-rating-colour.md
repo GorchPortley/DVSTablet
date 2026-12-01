@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | tablet only | T-053, T-059 |
+| NEEDS-HW-TEST | P2 | S | sonnet | low | tablet only | T-053, T-059 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/RekordboxPdb.kt`,
 `app/src/main/java/com/turntablet/dvs/data/RekordboxImporter.kt`,
@@ -40,7 +40,12 @@ label (`u4(row + 0x28)`, the label table).
 - [ ] Importing a T-059 stick into a fresh library restores tags and energy.
 - [ ] A rekordbox-made stick with star ratings sets energy on unrated tracks only.
 - [ ] Labels now show for rekordbox-imported tracks (BROWSE -> LABELS).
-- [ ] JVM tests pass; standard build passes.
+- [x] JVM tests pass; standard build passes.
 
 ## Hardware test (Adrian)
 1. Export a tagged crate (T-059), clear app data, `+ REKORDBOX USB` the stick: crate, tags and energy back.
+
+## Implementation notes (2026-11-30, Sonnet 5.5)
+- Files changed: RekordboxPdb.kt (comment/rating/colour/label read), RekordboxImporter.kt (label on entry; energy/tags merge after upsert; hashTags), RekordboxWriterTest.kt (round-trip test).
+- Build: BUILD SUCCESSFUL; tools/test.ps1: 70 run, 0 failed.
+- Deviations from the ticket: Library.kt untouched (not needed). Label keeps the existing value when the stick has none. Energy/tags merge never overwrites non-zero energy or removes tags. Colour parsed but unused, as specified.
