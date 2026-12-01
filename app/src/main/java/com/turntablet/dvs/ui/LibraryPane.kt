@@ -61,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +110,12 @@ fun LibraryPane(
     previewAnchor: Double,
     onPreviewAnchor: (Double) -> Unit,
     onDeleteCrate: (Crate) -> Unit,
+    /** Rename + recolour a user crate (T-057). */
+    onEditCrate: (Crate, String, Int) -> Unit = { _, _, _ -> },
+    /** Take the highlighted track out of the open crate. */
+    onRemoveFromCrate: () -> Unit = {},
+    /** File the highlighted track into a crate and remove it from the open one. */
+    onMoveToCrate: (Crate) -> Unit = {},
     artDir: File,
     artGeneration: Int,
     previewTrack: TrackEntry?,
@@ -157,6 +165,10 @@ fun LibraryPane(
         if (showingGroups) 0 else tracks.count { it.isPlex && it.key !in offlineKeys }
     }
     var confirmOffline by remember(tracks) { mutableStateOf(false) }
+    // MOVE mode: a chip's + moves the highlighted track instead of copying it.
+    val inUserCrate = activeCrate?.kind == Crate.KIND_USER
+    var moveMode by remember { mutableStateOf(false) }
+    if (moveMode && (!inUserCrate || selected == null)) moveMode = false
 
     Column(modifier = modifier.background(Palette.Panel)) {
 
@@ -233,6 +245,12 @@ fun LibraryPane(
             }
             if (canUndoBatch) {
                 ToolbarButton("UNDO", onUndoBatch)
+                Spacer(Modifier.width(4.dp))
+            }
+            if (inUserCrate && selected != null && !selectMode && !showingGroups) {
+                ToolbarButton(if (moveMode) "MOVE ✓" else "MOVE") { moveMode = !moveMode }
+                Spacer(Modifier.width(4.dp))
+                ToolbarButton("REMOVE", onRemoveFromCrate)
                 Spacer(Modifier.width(4.dp))
             }
             ToolbarButton("+ FOLDER", onAddFolder)
@@ -322,8 +340,10 @@ fun LibraryPane(
             canAdd = selected != null,
             onSelectCrate = onSelectCrate,
             onCreateCrate = onCreateCrate,
-            onAddToCrate = onAddToCrate,
+            onAddToCrate = { c -> if (moveMode) onMoveToCrate(c) else onAddToCrate(c) },
             onDeleteCrate = onDeleteCrate,
+            onEditCrate = onEditCrate,
+            moveMode = moveMode,
         )
 
         if (selectMode) {
@@ -1040,6 +1060,8 @@ private fun CrateBar(
     onCreateCrate: (String) -> Unit,
     onAddToCrate: (Crate) -> Unit,
     onDeleteCrate: (Crate) -> Unit,
+    onEditCrate: (Crate, String, Int) -> Unit,
+    moveMode: Boolean,
 ) {
     var confirmingDelete by remember { mutableStateOf<Long?>(null) }
     androidx.compose.runtime.LaunchedEffect(confirmingDelete) {
@@ -1050,6 +1072,11 @@ private fun CrateBar(
     }
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+    // EDIT: the same field, pre-filled, plus the colour dots (T-057).
+    var editing by remember { mutableStateOf(false) }
+    var editColor by remember { mutableStateOf(0) }
+    val editable = active?.takeIf { it.kind == Crate.KIND_USER }
+    if (editing && editable == null) editing = false
 
     Row(
         modifier = Modifier
@@ -1076,8 +1103,10 @@ private fun CrateBar(
                 CrateChip(
                     label = "${c.name} (${c.count})",
                     selected = active?.id == c.id,
+                    color = c.color,
                     // Long press files the highlighted track into this crate.
                     showAdd = canAdd,
+                    addLabel = if (moveMode) "MOVE" else "+",
                     onClick = { onSelectCrate(c) },
                     onAdd = { onAddToCrate(c) },
                     confirmingDelete = confirmingDelete == c.id,
@@ -1096,7 +1125,30 @@ private fun CrateBar(
         }
 
         Spacer(Modifier.width(6.dp))
-        if (naming) {
+        if (naming || editing) {
+            if (editing) {
+                CRATE_COLORS.forEachIndexed { i, col ->
+                    val id = i + 1
+                    Box(
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .size(18.dp)
+                            .clip(CircleShape)
+                            .background(col)
+                            .border(if (editColor == id) 2.dp else 0.dp, Palette.Text, CircleShape)
+                            .clickable { editColor = id },
+                    )
+                }
+                Text(
+                    "none",
+                    color = if (editColor == 0) Palette.Accent else Palette.TextDim,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clickable { editColor = 0 }
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                )
+            }
             Box(
                 modifier = Modifier
                     .width(150.dp)
@@ -1124,15 +1176,34 @@ private fun CrateBar(
             }
             Spacer(Modifier.width(4.dp))
             ToolbarButton("SAVE") {
-                onCreateCrate(newName)
+                if (editing && editable != null) {
+                    onEditCrate(editable, newName, editColor)
+                    editing = false
+                } else {
+                    onCreateCrate(newName)
+                    naming = false
+                }
                 newName = ""
-                naming = false
             }
         } else {
+            if (editable != null) {
+                ToolbarButton("EDIT") {
+                    newName = editable.name
+                    editColor = editable.color
+                    editing = true
+                }
+                Spacer(Modifier.width(4.dp))
+            }
             ToolbarButton("+ CRATE") { naming = true }
         }
     }
 }
+
+/** The rekordbox colour ids 1-8 (Pink..Purple), as dots. */
+private val CRATE_COLORS = listOf(
+    Color(0xFFFF5FA2), Color(0xFFE53935), Color(0xFFFF9800), Color(0xFFFDD835),
+    Color(0xFF43A047), Color(0xFF26C6DA), Color(0xFF1E88E5), Color(0xFF8E24AA),
+)
 
 @Composable
 private fun CrateChip(
@@ -1143,6 +1214,8 @@ private fun CrateChip(
     onAdd: () -> Unit,
     confirmingDelete: Boolean = false,
     onDelete: (() -> Unit)? = null,
+    color: Int = 0,
+    addLabel: String = "+",
 ) {
     Box(
         modifier = Modifier
@@ -1155,6 +1228,15 @@ private fun CrateChip(
             ),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            if (color in 1..8) {
+                Box(
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(CRATE_COLORS[color - 1]),
+                )
+            }
             Text(
                 label,
                 color = if (selected) Palette.Accent else Palette.Text,
@@ -1168,9 +1250,9 @@ private fun CrateChip(
             // screen to suggest it, which meant nobody found it.
             if (showAdd) {
                 Text(
-                    "+",
+                    addLabel,
                     color = Palette.Accent,
-                    fontSize = 13.sp,
+                    fontSize = if (addLabel == "+") 13.sp else 9.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .clickable { onAdd() }

@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | tablet only | T-053 |
+| NEEDS-HW-TEST | P2 | S | sonnet | low | tablet only | T-053 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
 `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`,
@@ -49,8 +49,13 @@
 - [ ] Rename keeps members and order; a clash is refused cleanly.
 - [ ] Colour persists and shows on the chip.
 - [ ] MOVE and REMOVE work and reselect the next row.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Select a crate, EDIT, rename to `DS / Spy`, pick Purple: chip renamed with a purple dot, same count.
 2. Inside it, highlight a track, MOVE on, `+` on another crate: it leaves this crate and appears in the other.
+
+## Implementation notes (2026-11-30, Sonnet 5.5)
+- Files changed: Library.kt (DB v6, crates.color, renameCrate, setCrateColor), DjViewModel.kt (editCrate, removeSelectedFromCrate, moveSelectedToCrate), LibraryPane.kt (EDIT, colour dots, MOVE/REMOVE), LibraryBackup.kt (colour exported and applied on import), MainActivity.kt (callbacks).
+- Build: BUILD SUCCESSFUL; tools/test.ps1 66 run, 0 failed.
+- Deviations from the ticket: schema is v6 (T-053 shipped v5) with an onUpgrade ALTER that keeps data. Remaining acceptance boxes need the tablet.

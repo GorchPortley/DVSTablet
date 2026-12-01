@@ -83,7 +83,7 @@ object LibraryBackup {
         for ((c, ts) in members) {
             val arr = JSONArray()
             for (t in ts) index[t.id]?.let { arr.put(it) }
-            crates.put(JSONObject().put("name", c.name).put("color", 0).put("tracks", arr))
+            crates.put(JSONObject().put("name", c.name).put("color", c.color).put("tracks", arr))
         }
         val root = JSONObject()
             .put("format", FORMAT).put("version", 1).put("exported", Instant.now().toString())
@@ -153,6 +153,8 @@ object LibraryBackup {
             val crateId = library.crateNamed(name)
             if (crateId <= 0) continue
             library.addAllToCrate(crateId, ids)
+            val col = c.optInt("color", 0)
+            if (col in 1..8) library.setCrateColor(crateId, col)
             crates++
         }
         return Report(crates, matched, notFound, missing)

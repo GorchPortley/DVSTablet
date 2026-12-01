@@ -2349,6 +2349,76 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Renames and recolours a user crate; a name clash is reported and nothing changes. */
+    fun editCrate(crate: Crate, name: String, color: Int) {
+        if (crate.kind != Crate.KIND_USER) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val n = name.trim().ifEmpty { crate.name }
+            val renamed = n == crate.name || library.renameCrate(crate.id, n)
+            if (renamed) library.setCrateColor(crate.id, color)
+            val list = library.crates()
+            withContext(Dispatchers.Main) {
+                crates = list
+                if (!renamed) {
+                    scanStatus = "Name taken: $n"
+                } else {
+                    if (activeCrate?.id == crate.id) activeCrate = list.firstOrNull { it.id == crate.id }
+                    scanStatus = "Saved crate $n"
+                }
+            }
+        }
+    }
+
+    /** REMOVE: takes the highlighted track out of the open user crate and highlights the next row. */
+    fun removeSelectedFromCrate() {
+        val crate = activeCrate ?: return
+        val t = selectedTrack ?: return
+        if (crate.kind != Crate.KIND_USER) return
+        viewModelScope.launch(Dispatchers.IO) {
+            library.removeFromCrate(crate.id, t.id)
+            val list = library.crates()
+            val unsorted = library.unsortedCount(activeSource?.id)
+            withContext(Dispatchers.Main) {
+                crates = list
+                unsortedCount = unsorted
+                lastBatch = null
+                scanStatus = "Removed ${t.title} from ${crate.name}"
+                reselectAfterLeaving(t)
+                activeCrate = list.firstOrNull { it.id == crate.id } ?: activeCrate
+                refreshLibrary()
+            }
+        }
+    }
+
+    /** MOVE: files the highlighted track into [target] and removes it from the open crate. */
+    fun moveSelectedToCrate(target: Crate) {
+        val from = activeCrate ?: return
+        val t = selectedTrack ?: return
+        if (from.kind != Crate.KIND_USER || target.id == from.id) return
+        viewModelScope.launch(Dispatchers.IO) {
+            library.addToCrate(target.id, t.id)
+            library.removeFromCrate(from.id, t.id)
+            val list = library.crates()
+            val unsorted = library.unsortedCount(activeSource?.id)
+            withContext(Dispatchers.Main) {
+                crates = list
+                unsortedCount = unsorted
+                lastBatch = null
+                scanStatus = "Moved ${t.title} to ${target.name}"
+                reselectAfterLeaving(t)
+                activeCrate = list.firstOrNull { it.id == from.id } ?: activeCrate
+                refreshLibrary()
+            }
+        }
+    }
+
+    /** Highlights the row below [t] (or the new last row) once it has left the view. */
+    private fun reselectAfterLeaving(t: TrackEntry) {
+        val i = tracks.indexOfFirst { it.id == t.id }
+        val rest = tracks.filter { it.id != t.id }
+        selectTrack(if (i < 0) rest.firstOrNull() else rest.getOrNull(i) ?: rest.lastOrNull())
+    }
+
     fun selectCrate(crate: Crate?) {
         pendingCrateId = -1L
         lastBatch = null

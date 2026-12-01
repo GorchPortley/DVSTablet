@@ -54,6 +54,8 @@ data class Crate(
     val kind: Int = KIND_USER,
     /** The source a synced crate belongs to; 0 for the user's own. */
     val sourceId: Long = 0,
+    /** 0 none, 1-8 = the rekordbox colour ids (Pink..Purple); user crates only. */
+    val color: Int = 0,
 ) {
     companion object {
         const val KIND_USER = 0
@@ -91,7 +93,7 @@ data class Source(
  */
 class Library(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 5) {
+    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 6) {
         init {
             // WAL so the UI and analysis keep reading while an import batch commits.
             setWriteAheadLoggingEnabled(true)
@@ -144,7 +146,8 @@ class Library(context: Context) {
                   name TEXT UNIQUE NOT NULL,
                   kind INTEGER NOT NULL DEFAULT 0,
                   source_id INTEGER NOT NULL DEFAULT 0,
-                  title TEXT NOT NULL DEFAULT ''
+                  title TEXT NOT NULL DEFAULT '',
+                  color INTEGER NOT NULL DEFAULT 0
                 )
                 """.trimIndent(),
             )
@@ -214,6 +217,9 @@ class Library(context: Context) {
             if (oldVersion < 5) {
                 db.execSQL("ALTER TABLE tracks ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE tracks ADD COLUMN energy INTEGER NOT NULL DEFAULT 0")
+            }
+            if (oldVersion < 6) {
+                db.execSQL("ALTER TABLE crates ADD COLUMN color INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
@@ -624,16 +630,34 @@ class Library(context: Context) {
         val out = mutableListOf<Crate>()
         db.rawQuery(
             "SELECT c.id, CASE WHEN c.title != '' THEN c.title ELSE c.name END AS shown, " +
-                "COUNT(ct.track_id), c.kind, c.source_id FROM crates c " +
+                "COUNT(ct.track_id), c.kind, c.source_id, c.color FROM crates c " +
                 "LEFT JOIN crate_tracks ct ON ct.crate_id = c.id " +
                 "GROUP BY c.id ORDER BY shown COLLATE NOCASE",
             emptyArray(),
         ).use { c ->
             while (c.moveToNext()) {
-                out.add(Crate(c.getLong(0), c.getString(1), c.getInt(2), c.getInt(3), c.getLong(4)))
+                out.add(Crate(c.getLong(0), c.getString(1), c.getInt(2), c.getInt(3), c.getLong(4), c.getInt(5)))
             }
         }
         return out
+    }
+
+    /** Renames a user crate; false when the name is blank, taken, or the crate is a synced one. */
+    fun renameCrate(id: Long, name: String): Boolean {
+        val n = name.trim()
+        if (n.isEmpty()) return false
+        val v = ContentValues().apply { put("name", n) }
+        return try {
+            db.update("crates", v, "id = ? AND kind = ?", arrayOf(id.toString(), Crate.KIND_USER.toString())) > 0
+        } catch (e: android.database.sqlite.SQLiteConstraintException) {
+            false
+        }
+    }
+
+    /** Sets a user crate's colour, 0 (none) to 8. */
+    fun setCrateColor(id: Long, color: Int) {
+        val v = ContentValues().apply { put("color", color.coerceIn(0, 8)) }
+        db.update("crates", v, "id = ? AND kind = ?", arrayOf(id.toString(), Crate.KIND_USER.toString()))
     }
 
     /** Removes a crate. The tracks themselves are untouched. */
