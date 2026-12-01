@@ -32,6 +32,8 @@ object RekordboxExport {
         val cues: List<CuePoint> = emptyList(),
         /** Loads our three-band analysis waveform, or null if the track was never analysed. */
         val waveform: () -> Waveform? = { null },
+        /** rekordbox colour id 0-8: the colour of the first coloured crate holding the track. */
+        val color: Int = 0,
     )
 
     data class Result(
@@ -43,7 +45,49 @@ object RekordboxExport {
         val noGrid: Int = 0,
         val cancelled: Boolean = false,
         val error: String? = null,
+        /** Tracks whose audio was already on the stick in full, so not copied again. */
+        val reused: Int = 0,
     )
+
+    /** Written last; marks a stick we made, so a later export may rewrite its database. */
+    const val MARKER_PATH = "/PIONEER/turntablet.json"
+
+    /** Folder separator inside a crate name, as the rekordbox import flattens folders. */
+    const val FOLDER_SEP = " / "
+
+    /**
+     * Turns crate names and their track ids into the playlist tree: one folder
+     * per distinct prefix path, the last part of each name as the playlist.
+     * Folders and playlists share one id sequence from 1, parents before
+     * children, siblings sorted by name (crate order breaks ties).
+     */
+    fun buildPlaylists(lists: List<Pair<String, List<Int>>>): List<RekordboxPdbWriter.Playlist> {
+        class Node(val name: String, val isFolder: Boolean, val trackIds: List<Int> = emptyList()) {
+            val children = ArrayList<Node>()
+        }
+        val root = Node("", true)
+        for ((name, ids) in lists) {
+            val parts = name.split(FOLDER_SEP).map { it.trim() }.filter { it.isNotEmpty() }
+                .ifEmpty { listOf("TurnTablet") }
+            var cur = root
+            for (part in parts.dropLast(1)) {
+                val parent = cur
+                cur = parent.children.firstOrNull { it.isFolder && it.name == part }
+                    ?: Node(part, true).also { parent.children.add(it) }
+            }
+            cur.children.add(Node(parts.last(), false, ids))
+        }
+        val out = ArrayList<RekordboxPdbWriter.Playlist>()
+        fun walk(n: Node, parentId: Int) {
+            for (c in n.children.sortedBy { it.name.lowercase() }) {
+                val id = out.size + 1
+                out.add(RekordboxPdbWriter.Playlist(id, c.name, c.trackIds, parentId, c.isFolder))
+                if (c.isFolder) walk(c, id)
+            }
+        }
+        walk(root, 0)
+        return out
+    }
 
     private const val MAX_PATH = 240
     private val FAT_ILLEGAL = "\\/:*?\"<>|".toSet()
@@ -158,6 +202,21 @@ object RekordboxExport {
             out.use { it.write(data) }
         }
 
+        /**
+         * Writes [data] to [path] through `<path>.tmp` and a rename, so a stick
+         * pulled part way never holds a half-written file under the real name.
+         */
+        fun replace(path: String, data: ByteArray) {
+            writeBytes("$path.tmp", data)
+            val dir = dir(path.substringBeforeLast('/'))
+            val name = path.substringAfterLast('/')
+            val tmpFile = find(dir, "$name.tmp") ?: throw IOException("cannot write $path")
+            find(dir, name)?.delete()
+            listings.remove(dir.uri.toString())
+            if (!tmpFile.renameTo(name) || dir.findFile(name) == null) throw IOException("cannot rename $name")
+            listings.remove(dir.uri.toString())
+        }
+
         fun exists(path: String): Boolean {
             var cur = root
             for (part in path.split('/')) {
@@ -172,6 +231,13 @@ object RekordboxExport {
     fun hasExport(context: Context, treeUri: Uri): Boolean {
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: return false
         return Stick(context, root).exists(RekordboxPdb.DB_PATH)
+    }
+
+    /** True when the stick has a database that is not ours (made by rekordbox): never overwrite it. */
+    fun foreignExport(context: Context, treeUri: Uri): Boolean {
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: return false
+        val stick = Stick(context, root)
+        return stick.exists(RekordboxPdb.DB_PATH) && !stick.exists(MARKER_PATH)
     }
 
     private data class SourceInfo(val name: String, val size: Long)
@@ -225,37 +291,42 @@ object RekordboxExport {
     }
 
     /**
-     * Exports [items] as one playlist named [playlistName]. Blocking; call
-     * from a background thread. [progress] gets (done, total, title).
+     * Exports [lists] (crate name to items; a " / " in the name makes folders)
+     * as playlists. Each track is copied once however many lists hold it.
+     * Blocking; call from a background thread. [progress] gets (done, total, title).
      */
     fun export(
         context: Context,
         treeUri: Uri,
-        playlistName: String,
-        items: List<Item>,
+        lists: List<Pair<String, List<Item>>>,
         isCancelled: () -> Boolean,
         progress: (Int, Int, String) -> Unit,
     ): Result {
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: return Result(error = "that is not a folder")
         val stick = Stick(context, root)
-        if (stick.exists(RekordboxPdb.DB_PATH)) return Result(error = "stick already has a rekordbox library")
+        if (stick.exists(RekordboxPdb.DB_PATH) && !stick.exists(MARKER_PATH)) {
+            return Result(error = "stick already has a rekordbox library")
+        }
 
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val takenPaths = HashSet<String>()
         val takenAnlz = HashSet<String>()
         val pdbTracks = ArrayList<RekordboxPdbWriter.Track>()
-        val playlist = ArrayList<Int>()
         val idOf = HashMap<Long, Int>()  // library id -> pdb id, so a repeat costs no second copy
         val skipped = ArrayList<String>()
         var flac = 0
         var noGrid = 0
         var failuresInARow = 0
+        var reused = 0
+
+        val unique = LinkedHashMap<Long, Item>()
+        for ((_, its) in lists) for (it in its) unique.putIfAbsent(it.track.id, it)
+        val items = unique.values.toList()
 
         for ((i, item) in items.withIndex()) {
             if (isCancelled()) return Result(pdbTracks.size, 0, skipped, flac, noGrid, cancelled = true)
             val t = item.track
             progress(i, items.size, t.title)
-            idOf[t.id]?.let { playlist.add(it); continue }
 
             val info = sourceInfo(context, item.source)
             if (info == null) { skipped.add("${t.title} (file missing)"); continue }
@@ -271,6 +342,7 @@ object RekordboxExport {
                 // A stick pulled part way through keeps what was copied;
                 // the next export skips files already there in full.
                 val existing = stick.find(dir, name)
+                if (existing != null && existing.length() == info.size) reused++
                 if (existing == null || existing.length() != info.size) {
                     val target = stick.create(dir, name)
                     if (!copy(context, item.source, target.uri, isCancelled)) {
@@ -311,10 +383,12 @@ object RekordboxExport {
                         filePath = path,
                         analyzePath = anlz,
                         dateAdded = today.format(Date(if (t.addedAt > 0) t.addedAt else System.currentTimeMillis())),
+                        comment = t.tags,
+                        rating = t.energy,
+                        color = item.color,
                     ),
                 )
                 idOf[t.id] = id
-                playlist.add(id)
                 if (fileType == RekordboxPdbWriter.FILE_FLAC) flac++
                 failuresInARow = 0
             } catch (e: Exception) {
@@ -329,8 +403,18 @@ object RekordboxExport {
 
         if (isCancelled()) return Result(pdbTracks.size, 0, skipped, flac, noGrid, cancelled = true)
         if (pdbTracks.isEmpty()) return Result(0, 0, skipped, error = "nothing could be exported")
-        val lists = listOf(RekordboxPdbWriter.Playlist(1, playlistName.ifBlank { "TurnTablet" }, playlist))
-        stick.writeBytes("/" + RekordboxPdb.DB_PATH, RekordboxPdbWriter.write(pdbTracks, lists))
-        return Result(pdbTracks.size, lists.size, skipped, flac, noGrid)
+        val playlists = buildPlaylists(lists.map { (name, its) -> name to its.mapNotNull { idOf[it.track.id] } })
+        try {
+            stick.replace("/" + RekordboxPdb.DB_PATH, RekordboxPdbWriter.write(pdbTracks, playlists))
+            val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+                .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())
+            stick.writeBytes(
+                MARKER_PATH,
+                """{"writer":"TurnTablet","exported":"$iso","version":1}""".toByteArray(Charsets.UTF_8),
+            )
+        } catch (e: IOException) {
+            return Result(pdbTracks.size, 0, skipped, flac, noGrid, error = e.message ?: "cannot write the database", reused = reused)
+        }
+        return Result(pdbTracks.size, playlists.count { !it.isFolder }, skipped, flac, noGrid, reused = reused)
     }
 }

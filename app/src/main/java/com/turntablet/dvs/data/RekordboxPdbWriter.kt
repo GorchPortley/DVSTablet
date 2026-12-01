@@ -49,6 +49,12 @@ object RekordboxPdbWriter {
         val analyzePath: String = "",
         /** `YYYY-MM-DD`. */
         val dateAdded: String = "",
+        /** Written to the COMMENTS field; our tags. */
+        val comment: String = "",
+        /** Star rating 0-5; our energy. */
+        val rating: Int = 0,
+        /** rekordbox colour id 0-8. */
+        val color: Int = 0,
     )
 
     data class Playlist(
@@ -158,6 +164,7 @@ object RekordboxPdbWriter {
         strings[10] = t.dateAdded
         strings[14] = t.analyzePath
         strings[15] = if (t.analyzePath.isEmpty()) "" else t.dateAdded
+        strings[16] = t.comment
         strings[17] = t.title
         strings[19] = t.filePath.substringAfterLast('/')
         strings[20] = t.filePath
@@ -192,8 +199,8 @@ object RekordboxPdbWriter {
         r.putShort(0x52, t.sampleDepth.toShort())
         r.putShort(0x54, t.duration.coerceIn(0, 0xffff).toShort())
         r.putShort(0x56, 0x29)
-        r.put(0x58, 0)                    // colour
-        r.put(0x59, 0)                    // rating
+        r.put(0x58, t.color.coerceIn(0, 8).toByte()) // colour
+        r.put(0x59, t.rating.coerceIn(0, 5).toByte()) // rating
         r.putShort(0x5a, t.fileType.toShort())
         r.putShort(0x5c, 3)
         var ofs = fixedLen

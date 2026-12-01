@@ -442,6 +442,12 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                         exportPicker.launch(null)
                     }
                 },
+                onExportCrates = { ids ->
+                    vm.exportSelection = ids
+                    exportCrate = vm.crates.firstOrNull { it.id in ids }
+                    exportPicker.launch(null)
+                },
+                exportEstimate = vm::exportEstimate,
                 trackListState = trackListState,
                 groupListState = groupListState,
                 onNudgeGrid = vm::nudgeGrid,

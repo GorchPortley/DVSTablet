@@ -44,4 +44,22 @@ class RekordboxExportTest {
         assertEquals(a, RekordboxExport.analyzePath("/Contents/A/B/x.mp3", HashSet()))
         assertNotEquals(a, RekordboxExport.analyzePath("/Contents/A/B/x.mp3", taken))
     }
+
+    @Test
+    fun buildPlaylists_makesFoldersOncePerPrefix() {
+        val l = RekordboxExport.buildPlaylists(
+            listOf("JG / Darkside" to listOf(1), "DS / b" to listOf(2), "Solo" to listOf(3), "DS / A / deep" to listOf(4), "DS / a" to listOf(5)),
+        )
+        assertEquals(listOf("DS", "A", "deep", "a", "b", "JG", "Darkside", "Solo"), l.map { it.name })
+        assertEquals((1..8).toList(), l.map { it.id })
+        assertEquals(listOf(0, 1, 2, 1, 1, 0, 6, 0), l.map { it.parentId })
+        assertEquals(listOf(true, true, false, false, false, true, false, false), l.map { it.isFolder })
+    }
+
+    @Test
+    fun buildPlaylists_singleCrateIsOnePlainPlaylist() {
+        val l = RekordboxExport.buildPlaylists(listOf("Warm up" to listOf(1, 2)))
+        assertEquals(1, l.size)
+        assertEquals(RekordboxPdbWriter.Playlist(1, "Warm up", listOf(1, 2), 0, false), l[0])
+    }
 }

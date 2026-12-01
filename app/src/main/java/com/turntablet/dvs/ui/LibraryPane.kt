@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.Dialog
+import androidx.compose.foundation.layout.heightIn
 import java.text.Normalizer
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyRow
@@ -157,6 +159,10 @@ fun LibraryPane(
     /** rekordbox USB export of the crate in view (T-036); tapping while busy stops it. */
     exportBusy: Boolean = false,
     onExportUsb: () -> Unit = {},
+    /** Crates ticked in the EXPORT USB dialog (T-059); the caller then opens the folder picker. */
+    onExportCrates: (Set<Long>) -> Unit = {},
+    /** (distinct tracks, rough bytes) for the ticked crates; blocking. */
+    exportEstimate: (Set<Long>) -> Pair<Int, Long> = { Pair(0, 0L) },
     trackListState: LazyListState,
     groupListState: LazyListState,
     modifier: Modifier = Modifier,
@@ -167,6 +173,16 @@ fun LibraryPane(
         if (showingGroups) 0 else tracks.count { it.isPlex && it.key !in offlineKeys }
     }
     var confirmOffline by remember(tracks) { mutableStateOf(false) }
+    var showExport by remember { mutableStateOf(false) }
+    if (showExport) {
+        ExportUsbDialog(
+            crates = crates,
+            preTicked = activeCrate?.id,
+            estimate = exportEstimate,
+            onExport = { showExport = false; onExportCrates(it) },
+            onDismiss = { showExport = false },
+        )
+    }
     // MOVE mode: a chip's + moves the highlighted track instead of copying it.
     val inUserCrate = activeCrate?.kind == Crate.KIND_USER
     var moveMode by remember { mutableStateOf(false) }
@@ -282,7 +298,7 @@ fun LibraryPane(
                 ToolbarButton("STOP EXPORT", onExportUsb)
                 Spacer(Modifier.width(4.dp))
             } else if (activeCrate != null && !showingGroups && tracks.isNotEmpty()) {
-                ToolbarButton("EXPORT USB", onExportUsb)
+                ToolbarButton("EXPORT USB") { showExport = true }
                 Spacer(Modifier.width(4.dp))
             }
             ToolbarButton("PURGE MISSING", onPurge)
@@ -1550,6 +1566,108 @@ private fun TrackEditBar(
             }
         }
     }
+    }
+}
+
+/**
+ * Picks the crates for a rekordbox stick (T-059): grouped by the part before
+ * the first " / " (which becomes a folder on the stick), with a tick per
+ * group, SELECT ALL, and the distinct track count and a rough size.
+ */
+@Composable
+private fun ExportUsbDialog(
+    crates: List<Crate>,
+    preTicked: Long?,
+    estimate: (Set<Long>) -> Pair<Int, Long>,
+    onExport: (Set<Long>) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val usable = remember(crates) { crates.filter { it.count > 0 } }
+    val groups = remember(usable) {
+        usable.groupBy { c ->
+            when {
+                c.kind != Crate.KIND_USER -> "Plex"
+                " / " in c.name -> c.name.substringBefore(" / ")
+                else -> ""
+            }
+        }.toSortedMap(compareBy { it.lowercase() })
+    }
+    var ticked by remember { mutableStateOf(setOfNotNull(preTicked)) }
+    val total by produceState(Pair(0, 0L), ticked) {
+        value = withContext(Dispatchers.IO) { estimate(ticked) }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .width(560.dp)
+                .heightIn(max = 640.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Palette.Panel)
+                .border(1.dp, Palette.Border, RoundedCornerShape(10.dp))
+                .padding(16.dp),
+        ) {
+            Text("Export to a rekordbox USB stick", color = Palette.Text, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "A \"Folder / Crate\" name becomes a folder on the stick. A stick this app exported before is updated; " +
+                    "one made by rekordbox is refused.",
+                color = Palette.TextDim, fontSize = 11.sp,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ToolbarButton("SELECT ALL") { ticked = usable.map { it.id }.toSet() }
+                ToolbarButton("SELECT NONE") { ticked = emptySet() }
+            }
+            Spacer(Modifier.height(8.dp))
+            LazyColumn(Modifier.weight(1f, fill = false)) {
+                for ((group, members) in groups) {
+                    item(key = "g:$group") {
+                        val ids = members.map { it.id }.toSet()
+                        val all = ids.all { it in ticked }
+                        Row(
+                            Modifier.fillMaxWidth().clickable { ticked = if (all) ticked - ids else ticked + ids }
+                                .padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                if (all) "[x]" else if (ids.any { it in ticked }) "[-]" else "[ ]",
+                                color = Palette.Accent, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (group.isEmpty()) "Crates (no folder)" else "all $group",
+                                color = Palette.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                    items(members, key = { it.id }) { c ->
+                        val on = c.id in ticked
+                        Row(
+                            Modifier.fillMaxWidth().clickable { ticked = if (on) ticked - c.id else ticked + c.id }
+                                .padding(start = 24.dp, top = 5.dp, bottom = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(if (on) "[x]" else "[ ]", color = Palette.Accent, fontSize = 12.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(c.name, color = Palette.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                            Text("${c.count}", color = Palette.TextDim, fontSize = 11.sp)
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val mb = total.second / 1_000_000
+                Text(
+                    "${ticked.size} crates · ${total.first} tracks · ~" +
+                        (if (mb >= 1000) "%.1f GB".format(mb / 1000.0) else "$mb MB"),
+                    color = Palette.TextDim, fontSize = 11.sp, modifier = Modifier.weight(1f),
+                )
+                ToolbarButton("CANCEL", onDismiss)
+                Spacer(Modifier.width(6.dp))
+                if (ticked.isNotEmpty()) ToolbarButton("CHOOSE STICK") { onExport(ticked) }
+            }
+        }
     }
 }
 

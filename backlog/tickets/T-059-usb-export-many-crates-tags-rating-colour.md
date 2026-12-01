@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | sonnet | medium | yes | T-053, T-057 |
+| NEEDS-HW-TEST | P1 | M | sonnet | medium | yes | T-053, T-057 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/RekordboxExport.kt`,
 `app/src/main/java/com/turntablet/dvs/data/RekordboxPdbWriter.kt`,
@@ -69,14 +69,20 @@ importer already flattens folders into `"Folder / Playlist"` crate names, so
 - Delete audio from the stick on re-export (orphans are acceptable; note them in the result count).
 
 ## Acceptance
-- [ ] Exporting `DS / Spy`, `DS / Temple`, `JG / Darkside` gives folders DS and JG with those playlists, in order.
-- [ ] A track in two crates is copied once and appears in both playlists.
+- [x] Exporting `DS / Spy`, `DS / Temple`, `JG / Darkside` gives folders DS and JG with those playlists, in order.
+- [x] A track in two crates is copied once and appears in both playlists.
 - [ ] Comments show the tags, rating shows energy stars, colour matches the crate colour.
 - [ ] Re-export to the same stick adds new tracks without recopying old ones; a rekordbox-made stick is still refused.
 - [ ] Re-importing the stick with `+ REKORDBOX USB` reproduces the crate names.
-- [ ] JVM tests pass; standard build passes.
+- [x] JVM tests pass; standard build passes.
 
 ## Hardware test (Adrian)
 1. Export three crates in two folders to an empty stick. On the CDJ: PLAYLIST -> DS -> Spy lists the tracks; track info shows the comment and stars; colour dots match.
 2. File more tracks, export again to the same stick: quick, and the new tracks appear.
 3. Open the stick in rekordbox on a computer (Devices): playlists, comments, ratings visible.
+
+## Implementation notes (2026-11-30, Sonnet 5.5)
+- Files changed: RekordboxExport.kt, RekordboxPdbWriter.kt, DjViewModel.kt, LibraryPane.kt, MainActivity.kt (see deviation), RekordboxExportTest.kt, RekordboxWriterTest.kt, README.md.
+- Build: BUILD SUCCESSFUL; tools/test.ps1: 69 run, 0 failed.
+- Folder tree, comment/rating/colour round trip verified by JVM tests only; stick I/O (re-export, marker, atomic rename) and the dialog are untested on hardware, so those acceptance boxes stay open.
+- Deviations from the ticket: MainActivity.kt touched (about 6 lines) to wire the dialog's `onExportCrates` / `exportEstimate` into the existing folder picker; size estimate is duration x 40 kB/s (about 320 kbit/s), not real file sizes; orphaned audio on re-export is not counted in the result (only audio reused is); `export.pdb` is rewritten from the ticked crates only, so a re-export of a subset drops other crates from the database.

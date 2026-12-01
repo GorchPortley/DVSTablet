@@ -543,10 +543,21 @@ against a real stick with cues on it.
 ### Exporting to a stick
 
 `EXPORT USB` (shown while a crate, Plex playlist or Plex collection is open)
-writes that list to an **empty** FAT32/exFAT stick as a rekordbox library,
-so a club's CDJs can play it with no laptop. Pick the stick's root in the
-folder picker. A stick that already holds `PIONEER/rekordbox/export.pdb` is
-refused rather than merged into.
+opens a checklist of crates (grouped by the part before the first ` / `, with
+a tick per group, SELECT ALL, and the distinct track count and a rough size),
+the open crate pre-ticked. CHOOSE STICK then asks for the stick's root and
+writes the ticked crates to a FAT32/exFAT stick as a rekordbox library, so a
+club's CDJs can play it with no laptop. A ` / ` in a crate name makes a
+folder (`DS / Spy` is playlist Spy in folder DS); a track in several crates is
+copied once. Tags go to the COMMENTS field, energy to the star rating and the
+first coloured crate's colour to the track colour.
+
+After a successful export `/PIONEER/turntablet.json` marks the stick as ours.
+Exporting again to such a stick rewrites `export.pdb` (through
+`export.pdb.tmp` and a rename) and the ANLZ files, and skips audio already on
+the stick at the same path and size; audio of tracks no longer exported is
+left behind. A stick with `PIONEER/rekordbox/export.pdb` but no marker (made
+by rekordbox) is refused rather than merged into.
 
 What lands on the stick:
 

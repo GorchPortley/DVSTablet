@@ -2206,34 +2206,57 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         exportJob?.cancel()
     }
 
+    /** Crates ticked in the EXPORT USB dialog (T-059); empty means just the crate passed in. */
+    var exportSelection: Set<Long> = emptySet()
+
+    /** (distinct tracks, rough bytes) the export of [ids] would write; blocking, call off the main thread. */
+    fun exportEstimate(ids: Set<Long>): Pair<Int, Long> {
+        val seen = HashSet<Long>()
+        var bytes = 0L
+        for (id in ids) for (t in library.crateTracks(id)) {
+            if (seen.add(t.id)) bytes += (t.duration * 40_000).toLong()  // ~320 kbit/s
+        }
+        return Pair(seen.size, bytes)
+    }
+
     /**
-     * Writes [crate] (a crate, Plex playlist or collection) to the rekordbox
-     * stick at [treeUri] as one playlist. Plex tracks not yet on the tablet
-     * are fetched first, as KEEP OFFLINE does.
+     * Writes the crates ticked in the dialog (or just [crate]) to the rekordbox
+     * stick at [treeUri] as playlists, " / " in a name making folders. Plex
+     * tracks not yet on the tablet are fetched first, as KEEP OFFLINE does.
      */
     fun exportRekordbox(context: Context, treeUri: Uri, crate: Crate) {
         if (exportJob?.isActive == true) return
+        val picked = exportSelection
+        exportSelection = emptySet()
+        val chosen = if (picked.isEmpty()) listOf(crate) else crates.filter { it.id in picked }
         exportBusy = true
         exportJob = viewModelScope.launch(Dispatchers.IO + jobFailed("USB export")) {
             try {
-                if (com.turntablet.dvs.data.RekordboxExport.hasExport(context, treeUri)) {
+                if (com.turntablet.dvs.data.RekordboxExport.foreignExport(context, treeUri)) {
                     withContext(Dispatchers.Main) {
                         scanStatus = "Export: stick already has a rekordbox library - use an empty stick"
                     }
                     return@launch
                 }
-                val tracks = library.crateTracks(crate.id)
-                val items = ArrayList<com.turntablet.dvs.data.RekordboxExport.Item>()
+                val perCrate = chosen.map { it to library.crateTracks(it.id) }
+                val tracks = perCrate.flatMap { it.second }.distinctBy { it.id }
+                // Colour: the first coloured user crate (export order) holding the track.
+                val colourOf = HashMap<Long, Int>()
+                for ((c, ts) in perCrate) {
+                    if (c.kind != Crate.KIND_USER || c.color <= 0) continue
+                    for (t in ts) colourOf.putIfAbsent(t.id, c.color)
+                }
+                val itemOf = HashMap<Long, com.turntablet.dvs.data.RekordboxExport.Item>()
                 val notFetched = ArrayList<String>()
                 // Cues and waveform travel to the ANLZ files; the waveform is
                 // loaded only when its track is written.
                 fun item(t: TrackEntry, source: Uri) = com.turntablet.dvs.data.RekordboxExport.Item(
-                    t, source, library.cues(t.id),
-                ) { Waveform.load(cache.waveformFile(t.key)) }
+                    t, source, library.cues(t.id), { Waveform.load(cache.waveformFile(t.key)) }, colourOf[t.id] ?: 0,
+                )
                 for ((i, t) in tracks.withIndex()) {
                     if (!isActive) break
                     if (!t.isPlex) {
-                        items.add(item(t, Uri.parse(t.uri)))
+                        itemOf[t.id] = item(t, Uri.parse(t.uri))
                         continue
                     }
                     val dest = plexStore.file(t)
@@ -2246,13 +2269,14 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                             continue
                         }
                     }
-                    items.add(item(t, Uri.fromFile(dest)))
+                    itemOf[t.id] = item(t, Uri.fromFile(dest))
                 }
+                val lists = perCrate.map { (c, ts) -> c.name to ts.mapNotNull { itemOf[it.id] } }
                 val r = if (!isActive) {
                     com.turntablet.dvs.data.RekordboxExport.Result(cancelled = true)
                 } else {
                     com.turntablet.dvs.data.RekordboxExport.export(
-                        context, treeUri, crate.name, items, isCancelled = { !isActive },
+                        context, treeUri, lists, isCancelled = { !isActive },
                     ) { done, total, name ->
                         viewModelScope.launch(Dispatchers.Main) {
                             scanStatus = "Export ${done + 1}/$total: $name  (tap STOP EXPORT to cancel)"
@@ -2266,7 +2290,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                         r.error != null -> "Export: ${r.error}" +
                             (if (skipped.isNotEmpty()) " (${skipped.joinToString(", ").take(100)})" else "")
                         else -> buildString {
-                            append("Exported ${r.tracks} tracks, ${r.playlists} playlist")
+                            append("Exported ${r.tracks} tracks, ${r.playlists} playlist${if (r.playlists == 1) "" else "s"}")
+                            if (r.reused > 0) append(" · ${r.reused} already on the stick")
                             if (skipped.isNotEmpty()) {
                                 append(" · ${skipped.size} skipped: ${skipped.joinToString(", ").take(100)}")
                             }

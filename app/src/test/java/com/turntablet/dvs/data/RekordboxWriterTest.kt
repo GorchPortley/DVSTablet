@@ -216,4 +216,54 @@ class RekordboxWriterTest {
         assertEquals(String(path, Charsets.UTF_16BE), String(dat, 0x1c + 0x10, path.size, Charsets.UTF_16BE))
         assertTrue(RekordboxAnlz.parse(dat).beats.isEmpty())
     }
+
+    @Test
+    fun foldersPlaylistsAndTrackFields_roundTrip() {
+        val tracks = listOf(
+            track(1, "One").copy(comment = "#peak #vocal", rating = 4, color = 3),
+            track(2, "Two"),
+            track(3, "Three").copy(comment = "#warm", rating = 5, color = 8),
+        )
+        val lists = RekordboxExport.buildPlaylists(
+            listOf(
+                "DS / Temple" to listOf(3, 1),
+                "DS / Spy" to listOf(1, 2),
+                "JG / Darkside" to listOf(2),
+            ),
+        )
+        val pdb = RekordboxPdbWriter.write(tracks, lists)
+        val tree = RekordboxPdb.parsePlaylistTree(pdb)
+        assertEquals(listOf("DS", "Spy", "Temple", "JG", "Darkside"), tree.map { it.name })
+        assertEquals(listOf(true, false, false, true, false), tree.map { it.isFolder })
+        assertEquals(listOf(0, 1, 1, 0, 4), tree.map { it.parentId })
+        val entries = RekordboxPdb.parsePlaylistEntries(pdb)
+        assertEquals(listOf(1, 2), entries[2]!!.sortedBy { it.first }.map { it.second })
+        assertEquals(listOf(3, 1), entries[3]!!.sortedBy { it.first }.map { it.second })
+        assertEquals(listOf(2), entries[5]!!.map { it.second })
+
+        // Comment (string 16), colour (0x58) and rating (0x59) straight from the rows.
+        val lenPage = le4(pdb, 4)
+        var firstPage = 0
+        var lastPage = 0
+        for (i in 0 until le4(pdb, 8)) {
+            val p = 0x1c + i * 16
+            if (le4(pdb, p) == 0) { firstPage = le4(pdb, p + 8); lastPage = le4(pdb, p + 12) }
+        }
+        val seen = HashMap<Int, Triple<String, Int, Int>>()
+        RekordboxPdb.forEachRow(pdb, lenPage, firstPage, lastPage) { row ->
+            val off = le4(pdb, row + 0x5e + 16 * 2) and 0xffff
+            seen[le4(pdb, row + 0x48)] = Triple(
+                RekordboxPdb.readString(pdb, row + off), pdb[row + 0x58].toInt(), pdb[row + 0x59].toInt(),
+            )
+        }
+        assertEquals(Triple("#peak #vocal", 3, 4), seen[1])
+        assertEquals(Triple("", 0, 0), seen[2])
+        assertEquals(Triple("#warm", 8, 5), seen[3])
+        File("build/rekordbox-writer-test").mkdirs()
+        File("build/rekordbox-writer-test/folders.pdb").writeBytes(pdb)
+    }
+
+    private fun le4(b: ByteArray, p: Int) =
+        (b[p].toInt() and 0xff) or ((b[p + 1].toInt() and 0xff) shl 8) or
+            ((b[p + 2].toInt() and 0xff) shl 16) or ((b[p + 3].toInt() and 0xff) shl 24)
 }
