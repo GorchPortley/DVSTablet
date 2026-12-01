@@ -1358,7 +1358,30 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     private val deckLoadJobs = arrayOfNulls<Job>(NUM_DECKS)
 
-    fun loadToDeck(deckIndex: Int, t: TrackEntry) {
+    /**
+     * The deck to copy from when [deckIndex] loads [t], or -1. Another deck
+     * with the same track loaded (preferring one that is playing) makes the
+     * load an instant double, as Serato does.
+     */
+    private fun doubleSourceFor(deckIndex: Int, t: TrackEntry?): Int {
+        val others = decks.filter {
+            it.index != deckIndex && it.loaded && !it.loading && it.track != null &&
+                (t == null || it.track?.id == t.id)
+        }
+        return (others.firstOrNull { it.playing } ?: others.firstOrNull())?.index ?: -1
+    }
+
+    /** DOUBLE button: loads the other deck's track here at its position. */
+    fun instantDouble(deckIndex: Int) {
+        val src = doubleSourceFor(deckIndex, null)
+        val t = decks.getOrNull(src)?.track ?: return
+        loadToDeck(deckIndex, t, src)
+    }
+
+    fun loadToDeck(deckIndex: Int, t: TrackEntry) =
+        loadToDeck(deckIndex, t, doubleSourceFor(deckIndex, t))
+
+    private fun loadToDeck(deckIndex: Int, t: TrackEntry, doubleFrom: Int) {
         deckLoadJobs.getOrNull(deckIndex)?.cancel()
         val job = viewModelScope.launch(Dispatchers.IO) {
             withContext(Dispatchers.Main) {
@@ -1412,6 +1435,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                             waveform = wf, cues = cueList,
                         )
                     }
+                    if (doubleFrom >= 0) copyDeckState(doubleFrom, deckIndex)
                 }
             } else {
                 withContext(Dispatchers.Main) {
@@ -1421,6 +1445,30 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         if (deckIndex in deckLoadJobs.indices) deckLoadJobs[deckIndex] = job
+    }
+
+    /**
+     * Instant double: copies position, pitch, play state and loop from [src].
+     * The source is read here, right before the cue, so the decks land in
+     * phase. In ABS the record decides the position, so nothing is copied.
+     */
+    private fun copyDeckState(src: Int, dst: Int) {
+        if (decks[dst].mode == NativeEngine.MODE_ABSOLUTE) {
+            scanStatus = "Instant double: ABS follows the record"
+            return
+        }
+        val st = DoubleArray(NativeEngine.ST_SIZE)
+        NativeEngine.nativeGetDeckState(src, st)
+        if (st[NativeEngine.ST_LOADED] == 0.0) return
+        NativeEngine.nativeCueTo(dst, st[NativeEngine.ST_TRACK_POS])
+        if (decks[dst].mode == NativeEngine.MODE_INTERNAL) {
+            NativeEngine.nativeSetInternalPitch(dst, st[NativeEngine.ST_INT_PITCH])
+            NativeEngine.nativeSetPlaying(dst, st[NativeEngine.ST_PLAYING] != 0.0)
+        }
+        if (st[NativeEngine.ST_LOOP_ON] != 0.0) {
+            NativeEngine.nativeSetLoop(dst, st[NativeEngine.ST_LOOP_IN], st[NativeEngine.ST_LOOP_OUT])
+        }
+        scanStatus = "Instant double from deck ${src + 1}"
     }
 
     fun unload(deckIndex: Int) {

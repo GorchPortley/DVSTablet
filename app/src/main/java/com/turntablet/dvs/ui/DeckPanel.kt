@@ -134,6 +134,8 @@ private fun RepeatPill(
 fun DeckPanel(
     deck: DeckUi,
     onLoadRequested: () -> Unit,
+    canDouble: Boolean,
+    onDouble: () -> Unit,
     onModeChange: (Int) -> Unit,
     onCueTap: (Int) -> Unit,
     onCueLongPress: (Int) -> Unit,
@@ -195,6 +197,8 @@ fun DeckPanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            Pill("DOUBLE", false, accent, enabled = canDouble) { onDouble() }
+            Spacer(Modifier.width(6.dp))
             Pill("LOAD", false, accent) { onLoadRequested() }
         }
 
