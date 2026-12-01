@@ -46,6 +46,9 @@ fun normaliseTags(raw: String): String =
 
 data class CuePoint(val index: Int, val position: Double, val label: String = "")
 
+/** A saved search (T-062): shown as a chip, re-run on every use, never stores results. */
+data class SmartCrate(val id: Long, val name: String, val term: String)
+
 data class Crate(
     val id: Long,
     val name: String,
@@ -93,7 +96,7 @@ data class Source(
  */
 class Library(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 6) {
+    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 7) {
         init {
             // WAL so the UI and analysis keep reading while an import batch commits.
             setWriteAheadLoggingEnabled(true)
@@ -171,7 +174,16 @@ class Library(context: Context) {
                 )
                 """.trimIndent(),
             )
+            createSmartCratesTable(db)
             createLookupIndices(db)
+        }
+
+        /** Saved searches (T-062): a name and the search term to re-run. */
+        private fun createSmartCratesTable(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS smart_crates (" +
+                    "id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL, term TEXT NOT NULL)",
+            )
         }
 
         /** Speeds up per-track and per-source deletes; safe to run on any version. */
@@ -221,6 +233,7 @@ class Library(context: Context) {
             if (oldVersion < 6) {
                 db.execSQL("ALTER TABLE crates ADD COLUMN color INTEGER NOT NULL DEFAULT 0")
             }
+            if (oldVersion < 7) createSmartCratesTable(db)
         }
     }
 
@@ -637,6 +650,42 @@ class Library(context: Context) {
         ).use { c ->
             while (c.moveToNext()) {
                 out.add(Crate(c.getLong(0), c.getString(1), c.getInt(2), c.getInt(3), c.getLong(4), c.getInt(5)))
+            }
+        }
+        return out
+    }
+
+    fun smartCrates(): List<SmartCrate> {
+        val out = mutableListOf<SmartCrate>()
+        db.rawQuery("SELECT id, name, term FROM smart_crates ORDER BY name COLLATE NOCASE", emptyArray()).use { c ->
+            while (c.moveToNext()) out.add(SmartCrate(c.getLong(0), c.getString(1), c.getString(2)))
+        }
+        return out
+    }
+
+    /** Stores a saved search; false when the name or term is blank or the name is taken. */
+    fun saveSmartCrate(name: String, term: String): Boolean {
+        val n = name.trim()
+        val t = term.trim()
+        if (n.isEmpty() || t.isEmpty()) return false
+        val v = ContentValues().apply { put("name", n); put("term", t) }
+        return db.insertWithOnConflict("smart_crates", null, v, SQLiteDatabase.CONFLICT_IGNORE) > 0
+    }
+
+    fun deleteSmartCrate(id: Long) {
+        db.delete("smart_crates", "id = ?", arrayOf(id.toString()))
+    }
+
+    /** Distinct tracks across each folder's crates ("DS" for "DS / Spy"), for the crate strip. */
+    fun folderCounts(crates: List<Crate>): Map<String, Int> {
+        val byFolder = crates
+            .filter { it.kind == Crate.KIND_USER && it.name.substringBefore(" / ", "").isNotBlank() }
+            .groupBy { it.name.substringBefore(" / ") }
+        val out = HashMap<String, Int>()
+        for ((folder, members) in byFolder) {
+            val ids = members.joinToString(",") { it.id.toString() }
+            db.rawQuery("SELECT COUNT(DISTINCT track_id) FROM crate_tracks WHERE crate_id IN ($ids)", emptyArray()).use { c ->
+                out[folder] = if (c.moveToFirst()) c.getInt(0) else 0
             }
         }
         return out

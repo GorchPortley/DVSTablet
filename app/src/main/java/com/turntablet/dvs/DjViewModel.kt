@@ -173,6 +173,12 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var unsortedCount by mutableStateOf(0)
         private set
+    /** Saved searches shown as outlined chips after the folders (T-062). */
+    var smartCrates by mutableStateOf<List<com.turntablet.dvs.data.SmartCrate>>(emptyList())
+        private set
+    /** The crate-strip folder that is expanded ("" = none); remembered in Settings. */
+    var openCrateFolder by mutableStateOf(settings.getString(Settings.LIBRARY_CRATE_FOLDER, ""))
+        private set
     /** After the next browse, select the first row (bulk filing out of Unsorted). */
     private var selectFirstAfterBrowse = false
     var searchTerm by mutableStateOf("")
@@ -2209,11 +2215,19 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     /** Crates ticked in the EXPORT USB dialog (T-059); empty means just the crate passed in. */
     var exportSelection: Set<Long> = emptySet()
 
+    /**
+     * Tracks of one export-picker entry. A smart crate is ticked as the negative of
+     * its id and exported as a normal playlist of its CURRENT results (T-062).
+     */
+    private fun exportTracksOf(id: Long): List<TrackEntry> =
+        if (id >= 0) library.crateTracks(id)
+        else smartCrates.firstOrNull { it.id == -id }?.let { library.browse(it.term) }.orEmpty()
+
     /** (distinct tracks, rough bytes) the export of [ids] would write; blocking, call off the main thread. */
     fun exportEstimate(ids: Set<Long>): Pair<Int, Long> {
         val seen = HashSet<Long>()
         var bytes = 0L
-        for (id in ids) for (t in library.crateTracks(id)) {
+        for (id in ids) for (t in exportTracksOf(id)) {
             if (seen.add(t.id)) bytes += (t.duration * 40_000).toLong()  // ~320 kbit/s
         }
         return Pair(seen.size, bytes)
@@ -2228,7 +2242,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         if (exportJob?.isActive == true) return
         val picked = exportSelection
         exportSelection = emptySet()
-        val chosen = if (picked.isEmpty()) listOf(crate) else crates.filter { it.id in picked }
+        val chosen = if (picked.isEmpty()) listOf(crate) else crates.filter { it.id in picked } +
+            smartCrates.filter { -it.id in picked }.map { Crate(-it.id, it.name) }
         exportBusy = true
         exportJob = viewModelScope.launch(Dispatchers.IO + jobFailed("USB export")) {
             try {
@@ -2238,7 +2253,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     return@launch
                 }
-                val perCrate = chosen.map { it to library.crateTracks(it.id) }
+                val perCrate = chosen.map { it to exportTracksOf(it.id) }
                 val tracks = perCrate.flatMap { it.second }.distinctBy { it.id }
                 // Colour: the first coloured user crate (export order) holding the track.
                 val colourOf = HashMap<Long, Int>()
@@ -2545,8 +2560,10 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val list = library.crates()
             val unsorted = library.unsortedCount(activeSource?.id)
+            val smart = library.smartCrates()
             withContext(Dispatchers.Main) {
                 crates = list
+                smartCrates = smart
                 unsortedCount = unsorted
                 if (pendingCrateId >= 0) {
                     val saved = list.firstOrNull { it.id == pendingCrateId }
@@ -2644,6 +2661,52 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         activeCrate = crate
         unsortedView = false
         refreshLibrary()
+    }
+
+    /** Expands the crate-strip folder [name], or collapses it when it is already open. */
+    fun toggleCrateFolder(name: String) {
+        openCrateFolder = if (openCrateFolder == name) "" else name
+        settings.putString(Settings.LIBRARY_CRATE_FOLDER, openCrateFolder)
+    }
+
+    /** Distinct tracks per crate-strip folder; blocking, call off the main thread. */
+    fun crateFolderCounts(list: List<Crate>): Map<String, Int> = library.folderCounts(list)
+
+    /** SAVE SEARCH: stores the current search term under [name] as a smart crate. */
+    fun saveSearch(name: String) {
+        val term = searchTerm
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = library.saveSmartCrate(name, term)
+            val list = library.smartCrates()
+            withContext(Dispatchers.Main) {
+                smartCrates = list
+                scanStatus = if (ok) "Saved search ${name.trim()}" else "Name taken or empty: ${name.trim()}"
+            }
+        }
+    }
+
+    /** A smart crate chip: leave any crate and run its saved term as the search. */
+    fun selectSmartCrate(sc: com.turntablet.dvs.data.SmartCrate) {
+        clearSelection()
+        pendingCrateId = -1L
+        lastBatch = null
+        activeCrate = null
+        unsortedView = false
+        facet = "tracks"
+        drill = null
+        searchTerm = sc.term
+        refreshLibrary()
+    }
+
+    fun deleteSmartCrate(sc: com.turntablet.dvs.data.SmartCrate) {
+        viewModelScope.launch(Dispatchers.IO) {
+            library.deleteSmartCrate(sc.id)
+            val list = library.smartCrates()
+            withContext(Dispatchers.Main) {
+                smartCrates = list
+                scanStatus = "Deleted saved search ${sc.name}"
+            }
+        }
     }
 
     fun selectUnsorted() {

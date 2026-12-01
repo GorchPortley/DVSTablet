@@ -393,6 +393,13 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 previewAnchor = vm.previewAnchor,
                 onPreviewAnchor = vm::movePreviewAnchor,
                 onDeleteCrate = vm::deleteCrate,
+                smartCrates = vm.smartCrates,
+                openCrateFolder = vm.openCrateFolder,
+                onToggleCrateFolder = vm::toggleCrateFolder,
+                crateFolderCounts = vm::crateFolderCounts,
+                onSaveSearch = vm::saveSearch,
+                onSelectSmartCrate = vm::selectSmartCrate,
+                onDeleteSmartCrate = vm::deleteSmartCrate,
                 onEditCrate = vm::editCrate,
                 onRemoveFromCrate = vm::removeSelectedFromCrate,
                 onMoveToCrate = vm::moveSelectedToCrate,
@@ -444,7 +451,8 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 },
                 onExportCrates = { ids ->
                     vm.exportSelection = ids
-                    exportCrate = vm.crates.firstOrNull { it.id in ids }
+                    // Only smart crates ticked: the placeholder just lets the picker proceed.
+                    exportCrate = vm.crates.firstOrNull { it.id in ids } ?: com.turntablet.dvs.data.Crate(0, "")
                     exportPicker.launch(null)
                 },
                 exportEstimate = vm::exportEstimate,

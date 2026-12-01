@@ -135,7 +135,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 67 | [T-059](tickets/T-059-usb-export-many-crates-tags-rating-colour.md) | USB export: many crates as folders, tags/energy/colour, re-export | P1 | M | sonnet | yes | T-053, T-057 | NEEDS-HW-TEST |
 | 68 | [T-060](tickets/T-060-rekordbox-import-tags-rating-colour.md) | rekordbox import reads comments, rating, label | P2 | S | sonnet | tab | T-053, T-059 | NEEDS-HW-TEST |
 | 69 | [T-061](tickets/T-061-controller-sort-mode.md) | Drive sort mode from the controller | P2 | M | sonnet | yes | T-058 | NEEDS-HW-TEST |
-| 70 | [T-062](tickets/T-062-crate-folders-and-smart-crates.md) | Crate folders in the strip; smart crates | P3 | M | sonnet | tab | T-053 | TODO |
+| 70 | [T-062](tickets/T-062-crate-folders-and-smart-crates.md) | Crate folders in the strip; smart crates | P3 | M | sonnet | tab | T-053 | NEEDS-HW-TEST |
 
 **Checkpoint C →** `/ship` after T-058, sort for an evening; `/ship` again after T-059 and test a stick on a CDJ.
 

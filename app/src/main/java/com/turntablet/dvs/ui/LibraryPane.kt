@@ -38,11 +38,14 @@ import java.io.File
 import androidx.compose.foundation.Canvas
 import com.turntablet.dvs.data.Crate
 import com.turntablet.dvs.data.Group
+import com.turntablet.dvs.data.SmartCrate
 import com.turntablet.dvs.data.Source
 import com.turntablet.dvs.data.Waveform
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -114,6 +117,14 @@ fun LibraryPane(
     previewAnchor: Double,
     onPreviewAnchor: (Double) -> Unit,
     onDeleteCrate: (Crate) -> Unit,
+    /** Folders in the strip and saved searches (T-062). */
+    smartCrates: List<SmartCrate> = emptyList(),
+    openCrateFolder: String = "",
+    onToggleCrateFolder: (String) -> Unit = {},
+    crateFolderCounts: (List<Crate>) -> Map<String, Int> = { emptyMap() },
+    onSaveSearch: (String) -> Unit = {},
+    onSelectSmartCrate: (SmartCrate) -> Unit = {},
+    onDeleteSmartCrate: (SmartCrate) -> Unit = {},
     /** Rename + recolour a user crate (T-057). */
     onEditCrate: (Crate, String, Int) -> Unit = { _, _, _ -> },
     /** Take the highlighted track out of the open crate. */
@@ -177,6 +188,7 @@ fun LibraryPane(
     if (showExport) {
         ExportUsbDialog(
             crates = crates,
+            smartCrates = smartCrates,
             preTicked = activeCrate?.id,
             estimate = exportEstimate,
             onExport = { showExport = false; onExportCrates(it) },
@@ -366,6 +378,14 @@ fun LibraryPane(
             onDeleteCrate = onDeleteCrate,
             onEditCrate = onEditCrate,
             moveMode = moveMode,
+            smartCrates = smartCrates,
+            searchTerm = searchTerm,
+            openFolder = openCrateFolder,
+            onToggleFolder = onToggleCrateFolder,
+            folderCounts = crateFolderCounts,
+            onSaveSearch = onSaveSearch,
+            onSelectSmart = onSelectSmartCrate,
+            onDeleteSmart = onDeleteSmartCrate,
         )
 
         if (selectMode) {
@@ -1084,7 +1104,24 @@ private fun CrateBar(
     onDeleteCrate: (Crate) -> Unit,
     onEditCrate: (Crate, String, Int) -> Unit,
     moveMode: Boolean,
+    smartCrates: List<SmartCrate>,
+    searchTerm: String,
+    openFolder: String,
+    onToggleFolder: (String) -> Unit,
+    folderCounts: (List<Crate>) -> Map<String, Int>,
+    onSaveSearch: (String) -> Unit,
+    onSelectSmart: (SmartCrate) -> Unit,
+    onDeleteSmart: (SmartCrate) -> Unit,
 ) {
+    // Crates named "Folder / Name" collapse under one chip per folder (T-062); display only.
+    val plain = remember(crates) { crates.filter { it.name.substringBefore(" / ", "").isBlank() } }
+    val folders = remember(crates) {
+        crates.filter { it.name.substringBefore(" / ", "").isNotBlank() }
+            .groupBy { it.name.substringBefore(" / ") }.toSortedMap(compareBy { it.lowercase() })
+    }
+    val counts by produceState(emptyMap<String, Int>(), crates) {
+        value = withContext(Dispatchers.IO) { folderCounts(crates) }
+    }
     var confirmingDelete by remember { mutableStateOf<Long?>(null) }
     androidx.compose.runtime.LaunchedEffect(confirmingDelete) {
         if (confirmingDelete != null) {
@@ -1093,6 +1130,7 @@ private fun CrateBar(
         }
     }
     var naming by remember { mutableStateOf(false) }
+    var savingSearch by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     // EDIT: the same field, pre-filled, plus the colour dots (T-057).
     var editing by remember { mutableStateOf(false) }
@@ -1121,9 +1159,31 @@ private fun CrateBar(
             item {
                 CrateChip("Unsorted ($unsortedCount)", unsortedView, false, onSelectUnsorted, {}, false, null)
             }
-            items(crates, key = { it.id }) { c ->
+            // Plain crates, then one chip per folder with its crates inline when open.
+            val rows = buildList<Any> {
+                addAll(plain)
+                for ((folder, members) in folders) {
+                    add(folder)
+                    if (folder == openFolder) addAll(members)
+                }
+            }
+            items(rows, key = { if (it is Crate) "c${it.id}" else "f$it" }) { row ->
+                if (row !is Crate) {
+                    val folder = row as String
+                    val open = folder == openFolder
+                    CrateChip(
+                        label = "$folder ${if (open) "▾" else "▸"} (${counts[folder] ?: 0})",
+                        selected = open,
+                        showAdd = false,
+                        onClick = { onToggleFolder(folder) },
+                        onAdd = {},
+                    )
+                    return@items
+                }
+                val c = row
                 CrateChip(
-                    label = "${c.name} (${c.count})",
+                    // Inside an open folder only the part after the separator shows.
+                    label = "${if (c.name.substringBefore(" / ", "").isBlank()) c.name else c.name.substringAfter(" / ")} (${c.count})",
                     selected = active?.id == c.id,
                     color = c.color,
                     // Long press files the highlighted track into this crate.
@@ -1144,10 +1204,22 @@ private fun CrateBar(
                     },
                 )
             }
+            // Saved searches: outlined chips. Tap runs the search; long press offers delete.
+            items(smartCrates, key = { "s${it.id}" }) { sc ->
+                val sure = confirmingDelete == -sc.id
+                SmartCrateChip(
+                    label = sc.name,
+                    selected = active == null && !unsortedView && searchTerm.trim() == sc.term,
+                    confirmingDelete = sure,
+                    onClick = { onSelectSmart(sc) },
+                    onLongClick = { confirmingDelete = -sc.id },
+                    onDelete = { confirmingDelete = null; onDeleteSmart(sc) },
+                )
+            }
         }
 
         Spacer(Modifier.width(6.dp))
-        if (naming || editing) {
+        if (naming || editing || savingSearch) {
             if (editing) {
                 CRATE_COLORS.forEachIndexed { i, col ->
                     val id = i + 1
@@ -1190,7 +1262,10 @@ private fun CrateBar(
                     modifier = Modifier.fillMaxWidth(),
                     decorationBox = { inner ->
                         if (newName.isEmpty()) {
-                            Text("Crate name…", color = Palette.TextDim, fontSize = 12.sp)
+                            Text(
+                                if (savingSearch) "Search name…" else "Crate name…",
+                                color = Palette.TextDim, fontSize = 12.sp,
+                            )
                         }
                         inner()
                     },
@@ -1201,6 +1276,9 @@ private fun CrateBar(
                 if (editing && editable != null) {
                     onEditCrate(editable, newName, editColor)
                     editing = false
+                } else if (savingSearch) {
+                    onSaveSearch(newName)
+                    savingSearch = false
                 } else {
                     onCreateCrate(newName)
                     naming = false
@@ -1216,6 +1294,10 @@ private fun CrateBar(
                 }
                 Spacer(Modifier.width(4.dp))
             }
+            if (searchTerm.isNotBlank()) {
+                ToolbarButton("SAVE SEARCH") { newName = ""; savingSearch = true }
+                Spacer(Modifier.width(4.dp))
+            }
             ToolbarButton("+ CRATE") { naming = true }
         }
     }
@@ -1226,6 +1308,44 @@ private val CRATE_COLORS = listOf(
     Color(0xFFFF5FA2), Color(0xFFE53935), Color(0xFFFF9800), Color(0xFFFDD835),
     Color(0xFF43A047), Color(0xFF26C6DA), Color(0xFF1E88E5), Color(0xFF8E24AA),
 )
+
+/** A saved search: outlined, no fill, so it reads as a query rather than a list. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SmartCrateChip(
+    label: String,
+    selected: Boolean,
+    confirmingDelete: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(5.dp))
+            .border(1.dp, if (selected) Palette.Accent else Palette.TextDim, RoundedCornerShape(5.dp)),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            color = if (selected) Palette.Accent else Palette.Text,
+            fontSize = 11.sp,
+            maxLines = 1,
+            modifier = Modifier
+                .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+                .padding(horizontal = 9.dp, vertical = 5.dp),
+        )
+        if (confirmingDelete) {
+            Text(
+                "DELETE?",
+                color = Palette.Danger,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable { onDelete() }.padding(end = 8.dp, start = 2.dp, top = 5.dp, bottom = 5.dp),
+            )
+        }
+    }
+}
 
 @Composable
 private fun CrateChip(
@@ -1577,12 +1697,17 @@ private fun TrackEditBar(
 @Composable
 private fun ExportUsbDialog(
     crates: List<Crate>,
+    smartCrates: List<SmartCrate>,
     preTicked: Long?,
     estimate: (Set<Long>) -> Pair<Int, Long>,
     onExport: (Set<Long>) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val usable = remember(crates) { crates.filter { it.count > 0 } }
+    // A saved search is listed as a crate with the negative of its id and count -1
+    // ("search"); it is resolved to its current results at export time (T-062).
+    val usable = remember(crates, smartCrates) {
+        crates.filter { it.count > 0 } + smartCrates.map { Crate(-it.id, it.name, count = -1) }
+    }
     val groups = remember(usable) {
         usable.groupBy { c ->
             when {
@@ -1650,7 +1775,7 @@ private fun ExportUsbDialog(
                             Text(if (on) "[x]" else "[ ]", color = Palette.Accent, fontSize = 12.sp)
                             Spacer(Modifier.width(8.dp))
                             Text(c.name, color = Palette.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                            Text("${c.count}", color = Palette.TextDim, fontSize = 11.sp)
+                            Text(if (c.count < 0) "search" else "${c.count}", color = Palette.TextDim, fontSize = 11.sp)
                         }
                     }
                 }

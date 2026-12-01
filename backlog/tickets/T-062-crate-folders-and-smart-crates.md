@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P3 | M | sonnet | low | tablet only | T-053 |
+| NEEDS-HW-TEST | P3 | M | sonnet | low | tablet only | T-053 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
 `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`,
@@ -41,8 +41,15 @@
 - [ ] `DS / ...` and `JG / ...` crates collapse under two folder chips; expanding works.
 - [ ] Saving the search `#peak e:4+` makes a chip that shows the current matches.
 - [ ] Smart crates can be exported to a stick as playlists.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. The crate strip shows DS and JG folders; tap DS: its crates appear without the prefix.
 2. Search `#peak e:4+`, SAVE SEARCH as `Peak / 4+`; tag another track `#peak` with energy 5: it appears in the chip's view.
+
+## Implementation notes (2026-11-30, Sonnet 5.5)
+- Files changed: Library.kt (DB v7, `smart_crates` table + onUpgrade step, smartCrates/saveSmartCrate/deleteSmartCrate/folderCounts), DjViewModel.kt, LibraryPane.kt, MainActivity.kt (callbacks), plus LibraryBackup.kt (smart crates in JSON export/import, requested by the caller) and Settings.kt (one-line `LIBRARY_CRATE_FOLDER` key).
+- Build: BUILD SUCCESSFUL; tools/test.ps1: 70 run, 0 failed.
+- Smart crates export as a normal playlist of their CURRENT results (`library.browse(term)`); in the picker they carry the negative of their id and show "search" instead of a count. A " / " in a smart name makes a folder on the stick as for crates.
+- Strip: plain crates, then one chip per folder (crates inline when open, prefix stripped), then outlined smart chips; long-press a smart chip then tap DELETE?. Folder counts are distinct tracks, computed off the main thread.
+- Deviations from the ticket: LibraryBackup.kt and Settings.kt touched (see above); smart-crate chips show no count.

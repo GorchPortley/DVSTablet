@@ -85,9 +85,11 @@ object LibraryBackup {
             for (t in ts) index[t.id]?.let { arr.put(it) }
             crates.put(JSONObject().put("name", c.name).put("color", c.color).put("tracks", arr))
         }
+        val smart = JSONArray()
+        for (sc in library.smartCrates()) smart.put(JSONObject().put("name", sc.name).put("term", sc.term))
         val root = JSONObject()
             .put("format", FORMAT).put("version", 1).put("exported", Instant.now().toString())
-            .put("tracks", tracks).put("crates", crates)
+            .put("tracks", tracks).put("crates", crates).put("smartCrates", smart)
         out.write(root.toString(1).toByteArray(Charsets.UTF_8))
         out.flush()
     }
@@ -156,6 +158,12 @@ object LibraryBackup {
             val col = c.optInt("color", 0)
             if (col in 1..8) library.setCrateColor(crateId, col)
             crates++
+        }
+        // Saved searches (T-062); a name already in use keeps its existing term.
+        val fileSmart = root.optJSONArray("smartCrates") ?: JSONArray()
+        for (i in 0 until fileSmart.length()) {
+            val sc = fileSmart.optJSONObject(i) ?: continue
+            library.saveSmartCrate(sc.optString("name"), sc.optString("term"))
         }
         return Report(crates, matched, notFound, missing)
     }
