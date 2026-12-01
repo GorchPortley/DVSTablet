@@ -394,17 +394,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         pendingCrateId = settings.getLong(Settings.LIBRARY_CRATE_ID, -1L)
         // A drilled playlist/collection is only reachable through its crate.
         if ((facet == "playlist" || facet == "collection") && pendingCrateId < 0) drill = null
-
-        val savedProduct = settings.getInt(Settings.LAST_NI_PRODUCT_ID, -1)
-        if (savedProduct >= 0) {
-            val um = app.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
-            val device = um.deviceList.values.firstOrNull {
-                it.vendorId == UsbAudio.VID_NATIVE_INSTRUMENTS && it.productId == savedProduct
-            }
-            if (device != null && um.hasPermission(device)) {
-                connectNativeInstruments(app, device, sampleRate)
-            }
-        }
+        // The saved-device auto-connect lives in the last init block: it
+        // needs deviceDispatcher and lastNiDevice, declared further down.
     }
 
     // ---- polling --------------------------------------------------------
@@ -2360,6 +2351,20 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     // uninitialised delegates.
     init {
         if (settings.getBool(Settings.OUTPUT_INTERNAL_MIXER, false)) selectOutputMode(true)
+
+        // Audio 8 already plugged in at launch: reconnect it. This was in the
+        // main init, where deviceDispatcher (declared later) was still null,
+        // so opening the app with the device attached crashed (T-051).
+        val savedProduct = settings.getInt(Settings.LAST_NI_PRODUCT_ID, -1)
+        if (savedProduct >= 0) {
+            val um = app.getSystemService(Context.USB_SERVICE) as android.hardware.usb.UsbManager
+            val device = um.deviceList.values.firstOrNull {
+                it.vendorId == UsbAudio.VID_NATIVE_INSTRUMENTS && it.productId == savedProduct
+            }
+            if (device != null && um.hasPermission(device)) {
+                connectNativeInstruments(app, device, sampleRate)
+            }
+        }
     }
 
     private fun pushMixerState() {
