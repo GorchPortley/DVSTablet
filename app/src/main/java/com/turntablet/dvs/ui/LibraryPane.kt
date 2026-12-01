@@ -130,6 +130,10 @@ fun LibraryPane(
     onToggleTrack: (TrackEntry) -> Unit,
     onToggleGroup: (Group) -> Unit,
     onAddSelectionToCrate: (Crate?, String) -> Unit,
+    /** Select everything in view (T-056): toggles ALL/NONE, or enters select mode with ALL. */
+    onSelectAll: (List<TrackEntry>, Boolean) -> Unit,
+    canUndoBatch: Boolean,
+    onUndoBatch: () -> Unit,
     /** rekordbox USB export of the crate in view (T-036); tapping while busy stops it. */
     exportBusy: Boolean = false,
     onExportUsb: () -> Unit = {},
@@ -213,6 +217,14 @@ fun LibraryPane(
             Spacer(Modifier.width(4.dp))
             ToolbarButton(if (selectMode) "SELECT \u2713" else "SELECT", onToggleSelectMode)
             Spacer(Modifier.width(4.dp))
+            if (!selectMode && !showingGroups && tracks.isNotEmpty()) {
+                ToolbarButton("SELECT ALL") { onSelectAll(tracks, true) }
+                Spacer(Modifier.width(4.dp))
+            }
+            if (canUndoBatch) {
+                ToolbarButton("UNDO", onUndoBatch)
+                Spacer(Modifier.width(4.dp))
+            }
             ToolbarButton("+ FOLDER", onAddFolder)
             Spacer(Modifier.width(4.dp))
             ToolbarButton("+ REKORDBOX USB", onAddRekordbox)
@@ -304,6 +316,8 @@ fun LibraryPane(
         if (selectMode) {
             SelectionBar(
                 selection = selection,
+                view = if (showingGroups) emptyList() else tracks,
+                onSelectAll = { onSelectAll(tracks, false) },
                 crates = crates.filter { it.kind == Crate.KIND_USER },
                 offlineKeys = offlineKeys,
                 offlineBusy = offlineBusy,
@@ -892,6 +906,8 @@ private fun PreviewBar(
 @Composable
 private fun SelectionBar(
     selection: List<TrackEntry>,
+    view: List<TrackEntry>,
+    onSelectAll: () -> Unit,
     crates: List<Crate>,
     offlineKeys: Set<String>,
     offlineBusy: Boolean,
@@ -901,6 +917,17 @@ private fun SelectionBar(
 ) {
     var naming by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+    // Big batches (> 50) want a second tap: -2 = none pending, -1 = + NEW, else crate id.
+    var confirming by remember(selection.size) { mutableStateOf(-2L) }
+    androidx.compose.runtime.LaunchedEffect(confirming) {
+        if (confirming != -2L) {
+            kotlinx.coroutines.delay(3000)
+            confirming = -2L
+        }
+    }
+    val big = selection.size > 50
+    val viewIds = remember(view) { view.map { it.id }.toSet() }
+    val allSelected = viewIds.isNotEmpty() && selection.map { it.id }.containsAll(viewIds)
     val toFetch = selection.filter { it.isPlex && it.key !in offlineKeys }
     Row(
         modifier = Modifier
@@ -910,7 +937,11 @@ private fun SelectionBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text("${selection.size} selected", color = Palette.Accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(6.dp))
+        if (view.isNotEmpty()) {
+            ToolbarButton(if (allSelected) "NONE" else "ALL", onSelectAll)
+            Spacer(Modifier.width(6.dp))
+        }
         Text("ADD TO", color = Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.width(6.dp))
         LazyRow(
@@ -919,7 +950,12 @@ private fun SelectionBar(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             items(crates, key = { it.id }) { c ->
-                ToolbarButton(c.name) { if (selection.isNotEmpty()) onAddToCrate(c, "") }
+                ToolbarButton(if (confirming == c.id) "${selection.size} -> SURE?" else c.name) {
+                    if (selection.isNotEmpty()) {
+                        if (big && confirming != c.id) confirming = c.id
+                        else onAddToCrate(c, "")
+                    }
+                }
             }
         }
         Spacer(Modifier.width(6.dp))
@@ -948,11 +984,15 @@ private fun SelectionBar(
                 )
             }
             Spacer(Modifier.width(4.dp))
-            ToolbarButton("SAVE") {
+            ToolbarButton(if (confirming == -1L) "${selection.size} -> SURE?" else "SAVE") {
                 if (newName.isNotBlank() && selection.isNotEmpty()) {
-                    onAddToCrate(null, newName)
-                    newName = ""
-                    naming = false
+                    if (big && confirming != -1L) {
+                        confirming = -1L
+                    } else {
+                        onAddToCrate(null, newName)
+                        newName = ""
+                        naming = false
+                    }
                 }
             }
         } else {

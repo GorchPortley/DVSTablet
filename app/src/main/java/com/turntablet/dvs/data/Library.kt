@@ -578,6 +578,37 @@ class Library(context: Context) {
         }
     }
 
+    /**
+     * Files [trackIds] into a user crate in one transaction (sort = base + index) and
+     * returns the ids that were NOT already members, so an undo can't remove old ones.
+     */
+    fun addAllToCrate(crateId: Long, trackIds: List<Long>): List<Long> = inTransaction {
+        val existing = HashSet<Long>()
+        db.rawQuery(
+            "SELECT track_id FROM crate_tracks WHERE crate_id = ?",
+            arrayOf(crateId.toString()),
+        ).use { c -> while (c.moveToNext()) existing.add(c.getLong(0)) }
+        val isUser = db.rawQuery(
+            "SELECT 1 FROM crates WHERE id = ? AND kind = ?",
+            arrayOf(crateId.toString(), Crate.KIND_USER.toString()),
+        ).use { it.moveToFirst() }
+        val added = ArrayList<Long>()
+        if (isUser) {
+            val base = System.currentTimeMillis()
+            trackIds.forEachIndexed { i, id ->
+                if (existing.add(id)) {
+                    addToCrate(crateId, id, base + i)
+                    added.add(id)
+                }
+            }
+        }
+        added
+    }
+
+    fun removeAllFromCrate(crateId: Long, ids: List<Long>) {
+        inTransaction { ids.forEach { removeFromCrate(crateId, it) } }
+    }
+
     /** Per crate: how many of its tracks are on the tablet (local, or Plex held in [keys]). */
     fun crateCountsOnTablet(keys: Set<String>): Map<Long, Int> {
         val out = HashMap<Long, Int>()

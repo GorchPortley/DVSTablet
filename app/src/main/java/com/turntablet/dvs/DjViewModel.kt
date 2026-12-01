@@ -210,6 +210,9 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var selectedGroups by mutableStateOf<Set<String>>(emptySet())
         private set
+    /** Last filing batch (crate id, newly added track ids) for UNDO (T-056). */
+    var lastBatch by mutableStateOf<Pair<Long, List<Long>>?>(null)
+        private set
     var scanStatus by mutableStateOf("")
     private var rescanning = false
     private var purging = false
@@ -1147,6 +1150,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             val list = library.crates()
             withContext(Dispatchers.Main) {
                 crates = list
+                lastBatch = null
                 if (activeCrate?.id == crate.id) activeCrate = null
                 scanStatus = "Deleted crate ${crate.name}"
                 refreshLibrary()
@@ -2256,12 +2260,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             library.createCrate(name.trim())
             val list = library.crates()
-            withContext(Dispatchers.Main) { crates = list }
+            withContext(Dispatchers.Main) { crates = list; lastBatch = null }
         }
     }
 
     fun selectCrate(crate: Crate?) {
         pendingCrateId = -1L
+        lastBatch = null
         activeCrate = crate
         refreshLibrary()
     }
@@ -2318,13 +2323,42 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val id = crate?.id ?: library.crateNamed(newName.trim().ifBlank { return@launch })
             if (id < 0) return@launch
-            library.addToCrate(id, picked.map { it.id })
+            val added = library.addAllToCrate(id, picked.map { it.id })
             val list = library.crates()
             withContext(Dispatchers.Main) {
                 crates = list
-                scanStatus = "Added ${picked.size} tracks to ${crate?.name ?: newName.trim()}"
+                val already = picked.size - added.size
+                scanStatus = "Filed ${added.size} tracks into ${crate?.name ?: newName.trim()}" +
+                    if (already > 0) " ($already already there)" else ""
+                lastBatch = if (added.isEmpty()) null else Pair(id, added)
                 selectMode = false
                 clearSelection()
+            }
+        }
+    }
+
+    /** ALL / NONE: selects every track in [view], or clears them when all are already selected. */
+    fun selectAllInView(view: List<TrackEntry>, enterMode: Boolean = false) {
+        if (enterMode) selectMode = true
+        val ids = view.map { it.id }.toSet()
+        selection = if (!enterMode && ids.isNotEmpty() && selection.map { it.id }.containsAll(ids)) {
+            selection.filter { it.id !in ids }
+        } else {
+            selection + view.filter { n -> selection.none { it.id == n.id } }
+        }
+    }
+
+    /** Removes only the tracks the last batch newly added. */
+    fun undoLastBatch() {
+        val b = lastBatch ?: return
+        lastBatch = null
+        viewModelScope.launch(Dispatchers.IO) {
+            library.removeAllFromCrate(b.first, b.second)
+            val list = library.crates()
+            withContext(Dispatchers.Main) {
+                crates = list
+                scanStatus = "Undid: removed ${b.second.size} tracks"
+                refreshLibrary()
             }
         }
     }

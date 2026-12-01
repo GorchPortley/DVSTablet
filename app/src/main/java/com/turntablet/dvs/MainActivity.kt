@@ -412,6 +412,9 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 onToggleTrack = vm::toggleTrackSelected,
                 onToggleGroup = vm::toggleGroupSelected,
                 onAddSelectionToCrate = vm::addSelectionToCrate,
+                onSelectAll = vm::selectAllInView,
+                canUndoBatch = vm.lastBatch != null,
+                onUndoBatch = vm::undoLastBatch,
                 exportBusy = vm.exportBusy,
                 onExportUsb = {
                     if (vm.exportBusy) {
