@@ -567,6 +567,23 @@ class Library(context: Context) {
         return out
     }
 
+    /** Every track's cues in one query, for the backup export. */
+    fun allCues(): Map<Long, List<CuePoint>> {
+        val out = HashMap<Long, MutableList<CuePoint>>()
+        db.rawQuery("SELECT track_id, idx, position, label FROM cues ORDER BY track_id, idx", null).use { c ->
+            while (c.moveToNext()) {
+                out.getOrPut(c.getLong(0)) { ArrayList() }
+                    .add(CuePoint(c.getInt(1), c.getDouble(2), c.getString(3)))
+            }
+        }
+        return out
+    }
+
+    fun setMusicalKey(id: Long, key: String) {
+        val v = ContentValues().apply { put("musical_key", key) }
+        db.update("tracks", v, "id = ?", arrayOf(id.toString()))
+    }
+
     // ---- crates ---------------------------------------------------------
 
     fun createCrate(name: String): Long {

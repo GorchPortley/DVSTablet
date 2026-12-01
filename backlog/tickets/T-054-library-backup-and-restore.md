@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | sonnet | medium | tablet only | T-053 |
+| NEEDS-HW-TEST | P1 | M | sonnet | medium | tablet only | T-053 |
 
 **Files you may touch:** new `app/src/main/java/com/turntablet/dvs/data/LibraryBackup.kt`,
 `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
@@ -71,7 +71,7 @@ therefore accept files the app did not write itself.
 - [ ] Clear app data, rescan the same folder, import: crates, order, tags, energy, cues and edited grids are back.
 - [ ] A hand-written file with only artist/title/duration (no uri) still matches tracks.
 - [ ] Importing the same file twice changes nothing the second time.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Verify
 - JVM test for the matcher (uri hit, artist/title hit, duration mismatch miss) if it can be kept free of Android types; otherwise build only.
@@ -79,3 +79,9 @@ therefore accept files the app did not write itself.
 ## Hardware test (Adrian)
 1. Make two crates, tag a few tracks, set a cue. EXPORT to Downloads.
 2. Clear the app's data in Android settings, re-add the folder, IMPORT. Everything back, with a "N matched, 0 not found" report.
+
+## Implementation notes (2026-11-30, Sonnet 5.5)
+- Files changed: new data/LibraryBackup.kt; data/Library.kt (allCues, setMusicalKey); DjViewModel.kt (exportLibrary, importLibrary); ui/SetupSheet.kt (LIBRARY BACKUP section); MainActivity.kt (CreateDocument json/csv + OpenDocument launchers); new JVM test LibraryBackupMatcherTest.
+- Build: BUILD SUCCESSFUL; tools/test.ps1 66 run, 0 failed.
+- The backup goes to a user-picked document (SAF), so it survives uninstall when saved to Downloads or a cloud folder.
+- Deviations from the ticket: added the Verify step's JVM test under app/src/test. Edited grids are restored via updateAnalysis (marks the track analysed so re-analysis does not overwrite them). Only the build box is ticked; the rest need the tablet.

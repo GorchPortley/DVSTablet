@@ -126,6 +126,11 @@ fun SetupSheet(
     internalMixer: Boolean = false,
     onOutputMode: (Boolean) -> Unit = {},
     controller: com.turntablet.dvs.control.ControllerHost? = null,
+    // T-054 library backup.
+    libraryStatus: String = "",
+    onExportLibrary: () -> Unit = {},
+    onExportLibraryCsv: () -> Unit = {},
+    onImportLibrary: () -> Unit = {},
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -325,6 +330,27 @@ fun SetupSheet(
             if (controller != null) {
                 SectionTitle("CONTROLLER")
                 com.turntablet.dvs.control.ControllerSection(controller)
+            }
+
+            // ---- library backup (T-054) ----
+            SectionTitle("LIBRARY BACKUP")
+            Text(
+                "Crates, tags, energy, cues and edited grids. Save the file to Downloads " +
+                    "or a cloud folder: it survives uninstalling the app. IMPORT merges and never deletes.",
+                color = Palette.TextDim,
+                fontSize = 11.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Row {
+                SmallButton("EXPORT", onExportLibrary)
+                Spacer(Modifier.width(6.dp))
+                SmallButton("EXPORT CSV", onExportLibraryCsv)
+                Spacer(Modifier.width(6.dp))
+                SmallButton("IMPORT", onImportLibrary)
+            }
+            if (libraryStatus.isNotBlank()) {
+                Spacer(Modifier.height(4.dp))
+                Text(libraryStatus, color = Palette.TextDim, fontSize = 11.sp)
             }
 
             // ---- diagnostics ----

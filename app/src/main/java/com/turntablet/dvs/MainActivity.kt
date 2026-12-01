@@ -209,6 +209,17 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
         }
     }
 
+    // Library backup (T-054): user-picked documents, so the file outlives the app.
+    val libraryExportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri: Uri? -> if (uri != null) vm.exportLibrary(context, uri, csv = false) }
+    val libraryCsvPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri: Uri? -> if (uri != null) vm.exportLibrary(context, uri, csv = true) }
+    val libraryImportPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri: Uri? -> if (uri != null) vm.importLibrary(context, uri) }
+
     val recordAudioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { isGranted ->
@@ -523,6 +534,16 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             onDismiss = { showSetup = false },
             internalMixer = vm.internalMixer,
             onOutputMode = vm::selectOutputMode,
+            libraryStatus = vm.scanStatus,
+            onExportLibrary = {
+                libraryExportPicker.launch("turntablet-library-${java.time.LocalDate.now()}.json")
+            },
+            onExportLibraryCsv = {
+                libraryCsvPicker.launch("turntablet-library-${java.time.LocalDate.now()}.csv")
+            },
+            onImportLibrary = {
+                libraryImportPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
+            },
         )
     }
 }

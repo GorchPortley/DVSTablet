@@ -2274,6 +2274,34 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- library backup (T-054) ------------------------------------------
+
+    /** Writes the library backup (JSON) or the spreadsheet view (CSV) to a user-picked document. */
+    fun exportLibrary(context: Context, uri: Uri, csv: Boolean) {
+        viewModelScope.launch(Dispatchers.IO + jobFailed("Library export")) {
+            val out = context.contentResolver.openOutputStream(uri, "wt")
+                ?: throw java.io.IOException("cannot open the file")
+            out.use {
+                if (csv) com.turntablet.dvs.data.LibraryBackup.exportCsv(library, it)
+                else com.turntablet.dvs.data.LibraryBackup.export(library, it)
+            }
+            withContext(Dispatchers.Main) { scanStatus = "Library ${if (csv) "CSV" else "backup"} written" }
+        }
+    }
+
+    /** Merges a backup file into the library; never deletes anything. */
+    fun importLibrary(context: Context, uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO + jobFailed("Library import")) {
+            val input = context.contentResolver.openInputStream(uri)
+                ?: throw java.io.IOException("cannot open the file")
+            val r = input.use { com.turntablet.dvs.data.LibraryBackup.import(library, it) }
+            if (r.missing.isNotEmpty()) Log.i("TurnTablet", "Library import unmatched: ${r.missing}")
+            withContext(Dispatchers.Main) { scanStatus = r.summary }
+            refreshCrates()
+            refreshLibrary()
+        }
+    }
+
     // ---- crates ---------------------------------------------------------
 
     fun refreshCrates() {
