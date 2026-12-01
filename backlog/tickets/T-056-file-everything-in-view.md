@@ -46,10 +46,10 @@ list: every track must be tapped. Build on that mode; do not add a second one.
 - File into Plex crates. Run the insert on the main thread. Add a second selection mode.
 
 ## Acceptance
-- [x] From a drilled artist, album or label: SELECT ALL -> crate -> SURE? files every listed track once; the chip count goes up by the number newly added.
-- [x] ALL then keep offline fetches every Plex track in view that is not already offline.
-- [x] UNDO removes only the tracks that batch added.
-- [x] Works from search results and inside another crate.
+- [ ] From a drilled artist, album or label: SELECT ALL -> crate -> SURE? files every listed track once; the chip count goes up by the number newly added.
+- [ ] ALL then keep offline fetches every Plex track in view that is not already offline.
+- [ ] UNDO removes only the tracks that batch added.
+- [ ] Works from search results and inside another crate.
 - [x] Standard build passes.
 
 ## Hardware test (Adrian)
