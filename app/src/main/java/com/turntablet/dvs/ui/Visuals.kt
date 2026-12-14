@@ -30,6 +30,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import com.turntablet.dvs.DeckUi
 import com.turntablet.dvs.data.Waveform
@@ -217,22 +219,27 @@ fun ScrollingWaveform(
             }
         }
 
-        // Cue markers.
-        deck.cues.forEachIndexed { i, pos ->
-            if (pos >= 0) {
-                val x = timeToX(pos, pos, secondsVisible, w)
-                if (x >= -4 && x <= w + 4) {
+        // Cue markers. The lambda parameter must not be called `pos`: that
+        // shadowed the playhead and drew every cue at the centre (T-063).
+        deck.cues.forEachIndexed { i, cueT ->
+            if (cueT >= 0) {
+                val x = timeToX(cueT, pos, secondsVisible, w)
+                if (x >= -12 && x <= w + 12) {
+                    val c = cueColor(i)
                     drawLine(
-                        color = Palette.Accent,
+                        color = c,
                         start = Offset(x, 0f),
                         end = Offset(x, h),
                         strokeWidth = 2f,
                     )
                     drawRect(
-                        color = Palette.Accent,
-                        topLeft = Offset(x - 7f, 0f),
-                        size = androidx.compose.ui.geometry.Size(14f, 12f),
+                        color = c,
+                        topLeft = Offset(x, 0f),
+                        size = androidx.compose.ui.geometry.Size(18f, 16f),
                     )
+                    drawIntoCanvas { canvas ->
+                        canvas.nativeCanvas.drawText((i + 1).toString(), x + 9f, 13f, cueLabelPaint)
+                    }
                 }
             }
         }
@@ -245,6 +252,22 @@ fun ScrollingWaveform(
             strokeWidth = 3f,
         )
     }
+}
+
+/** One colour per hot cue slot (1-8), Serato-like, shared by the waveforms. */
+private val CueColors = listOf(
+    Color(0xFFE53935), Color(0xFFFF9800), Color(0xFFFDD835), Color(0xFF43A047),
+    Color(0xFF00ACC1), Color(0xFF1E88E5), Color(0xFF8E24AA), Color(0xFFD81B60),
+)
+
+fun cueColor(index: Int): Color = CueColors[index.mod(CueColors.size)]
+
+/** Allocated once: the waveform draws cue numbers every frame. */
+private val cueLabelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+    color = android.graphics.Color.BLACK
+    textSize = 13f
+    textAlign = android.graphics.Paint.Align.CENTER
+    isFakeBoldText = true
 }
 
 private fun timeToX(t: Double, center: Double, secondsVisible: Double, width: Float): Float =
@@ -355,6 +378,15 @@ private fun overviewCache(
             val deck = deckState.value
             if (deck.duration > 0) {
                 val px = (deck.position / deck.duration).coerceIn(0.0, 1.0).toFloat() * w
+
+                // Hot cue ticks over the whole track, in each cue's colour.
+                deck.cues.forEachIndexed { i, cueT ->
+                    if (cueT >= 0) {
+                        val cx = (cueT / deck.duration).coerceIn(0.0, 1.0).toFloat() * w
+                        drawLine(cueColor(i), Offset(cx, 0f), Offset(cx, h), strokeWidth = 2f)
+                        drawRect(cueColor(i), topLeft = Offset(cx - 4f, 0f), size = Size(8f, 7f))
+                    }
+                }
 
                 // Shade what has already played. The boundary between shaded
                 // and unshaded is far easier to find at a glance than a thin

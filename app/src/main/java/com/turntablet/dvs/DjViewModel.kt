@@ -2404,7 +2404,10 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         sortUndoStack.clear()
         sortCanUndo = false
         sortMode = true
-        sortLoad(0)
+        // Start where Adrian is looking: the track highlighted in the library
+        // (song 200 starts at 200), not the top of the list.
+        val sel = selectedTrack?.id
+        sortLoad(q.indexOfFirst { it.id == sel }.coerceAtLeast(0))
     }
 
     private fun sortLoad(i: Int) {

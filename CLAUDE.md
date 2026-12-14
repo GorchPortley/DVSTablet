@@ -29,6 +29,13 @@ measurements; read the relevant section before changing behaviour it describes.
   `192.168.0.58:5555` (DHCP; resets on every reboot, re-arm with `adb tcpip 5555`
   while on USB). The tablet has ONE USB port: while it is cabled to the PC
   the Audio 8 DJ is NOT attached, so hardware measurements are impossible then.
+- **NEVER erase Adrian's library on the tablet** (Adrian, 2026-12-14: he has spent days
+  sorting it). No `adb uninstall`, `pm clear`, "clear data", deleting the app's files, or a
+  DB migration that drops/recreates tables. Install only with `adb install -r` (tt.py
+  install). If an install fails (e.g. INSTALL_FAILED_UPDATE_INCOMPATIBLE, signature
+  mismatch), STOP and ask Adrian; never uninstall to get past it. Schema changes must
+  ALTER/migrate and keep every row. Ask him to run Setup → LIBRARY BACKUP → EXPORT before
+  installing anything with a DB schema change.
 - In Git Bash, prefix adb calls that take device paths with `MSYS_NO_PATHCONV=1`,
   or `/storage/...` gets rewritten to `C:/Program Files/Git/storage/...`.
 - Use `python tools/tt.py` for adb work.

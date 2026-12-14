@@ -139,6 +139,18 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 
 **Checkpoint C →** `/ship` after T-058, sort for an evening; `/ship` again after T-059 and test a stick on a CDJ.
 
+## Wave 8 — Adrian 2026-12-14
+
+| # | ID | Title | P | Size | Model | HW | Depends on | Status |
+|---|---|---|---|---|---|---|---|---|
+| 71 | [T-063](tickets/T-063-waveform-hot-cue-markers.md) | Hot cues not shown on the waveforms | P0 | S | opus | tab | — | NEEDS-HW-TEST |
+| 72 | [T-064](tickets/T-064-library-hot-cue-indicator.md) | See which tracks have hot cues in the library | P1 | S | sonnet | tab | — | TODO |
+| 73 | [T-065](tickets/T-065-two-step-bar-grid.md) | Two-step grid: tap 1.1 then 2.1 | P1 | S | sonnet | tab | — | TODO |
+| 74 | [T-066](tickets/T-066-sort-starts-at-selection.md) | Sort starts at the selected track | P1 | S | opus | tab | — | NEEDS-HW-TEST |
+| 75 | [T-067](tickets/T-067-dvs-record-cue-zones.md) | Needle-drop cue zones on the control record (REL) | P1 | M | opus | yes | — | TODO |
+| 76 | [T-068](tickets/T-068-automatic-library-backup.md) | Automatic library backup | P1 | S | sonnet | tab | T-054 | TODO |
+| 77 | [T-069](tickets/T-069-played-history.md) | Played history and played markers | P2 | S | sonnet | tab | — | TODO |
+
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
 - Deliberately excluded (README "settled" list): ring size, engine period, queue depth, 96 kHz, ring-level servo, `start_frame` counters, input trim as an SNR fix.
