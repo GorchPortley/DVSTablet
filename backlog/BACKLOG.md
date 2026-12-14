@@ -150,6 +150,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 75 | [T-067](tickets/T-067-dvs-record-cue-zones.md) | Needle-drop cue zones on the control record (REL) | P1 | M | opus | yes | — | TODO |
 | 76 | [T-068](tickets/T-068-automatic-library-backup.md) | Automatic library backup | P1 | S | sonnet | tab | T-054 | TODO |
 | 77 | [T-069](tickets/T-069-played-history.md) | Played history and played markers | P2 | S | sonnet | tab | — | TODO |
+| 78 | [T-070](tickets/T-070-caiaq-stop-terminate.md) | App aborts when the Audio 8 stream stops after a USB error | P0 | S | opus | yes | — | NEEDS-HW-TEST |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.

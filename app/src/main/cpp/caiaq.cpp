@@ -418,7 +418,11 @@ bool CaiaqDevice::start(AudioCallback* cb) {
 }
 
 void CaiaqDevice::stop() {
-    if (!running_.exchange(false)) return;
+    // Always join: the stream thread clears running_ itself on a USB error
+    // (Audio 8 dropped out or lost power) and on exit. Returning early on
+    // running_ == false left thread_ joinable, and ~CaiaqDevice's ~thread
+    // then called std::terminate (crashes seen 2026-12-13 in nativeStopDevice).
+    running_.store(false);
     if (thread_.joinable()) thread_.join();
 }
 
