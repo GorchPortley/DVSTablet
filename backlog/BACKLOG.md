@@ -157,6 +157,15 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 82 | [T-074](tickets/T-074-master-tempo-key-lock.md) | Master tempo (key lock) | P1 | L | opus | yes | — | NEEDS-HW-TEST |
 | 83 | [T-075](tickets/T-075-set-recorder.md) | Set recorder (input pair or internal master) | P1 | M | opus | yes | — | NEEDS-HW-TEST |
 
+## Wave 9 — UI overhaul (Adrian 2026-12-14)
+
+| # | ID | Title | P | Size | Model | HW | Depends on | Status |
+|---|---|---|---|---|---|---|---|---|
+| 84 | [T-076](tickets/T-076-warm-black-and-light-themes.md) | Warm-black dark theme and a light theme | P1 | M | opus | tab | — | TODO |
+| 85 | [T-077](tickets/T-077-library-overhaul.md) | Library overhaul | P1 | L | opus | tab | T-076 | TODO |
+| 86 | [T-078](tickets/T-078-mix-view-overhaul.md) | Mix view overhaul | P1 | L | opus | yes | T-076 | TODO |
+| 87 | [T-079](tickets/T-079-settings-overhaul.md) | Settings overhaul | P1 | M | opus | tab | T-076 | TODO |
+
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
 - Deliberately excluded (README "settled" list): ring size, engine period, queue depth, 96 kHz, ring-level servo, `start_frame` counters, input trim as an SNR fix.
