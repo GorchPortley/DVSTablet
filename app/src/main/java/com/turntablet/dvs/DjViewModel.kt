@@ -21,6 +21,8 @@ import androidx.documentfile.provider.DocumentFile
 import com.turntablet.dvs.data.AlbumArt
 import com.turntablet.dvs.data.Crate
 import com.turntablet.dvs.data.Group
+import com.turntablet.dvs.data.CamelotKey
+import com.turntablet.dvs.data.Keys
 import com.turntablet.dvs.data.Library
 import com.turntablet.dvs.data.PlexApi
 import com.turntablet.dvs.data.PlexPrefs
@@ -41,6 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -131,6 +134,45 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     var decks by mutableStateOf(List(NUM_DECKS) { DeckUi(it) })
         private set
+    // ---- harmonic key matching (T-071) ----------------------------------
+
+    /** The deck most recently seen to start playing; the key match follows it. */
+    private var keyRefDeck = -1
+    private var wasPlaying = BooleanArray(NUM_DECKS)
+
+    /** Camelot key of the reference deck, moved by its pitch (no key lock), or null. */
+    var keyReference by mutableStateOf<CamelotKey?>(null)
+        private set
+
+    var keyCamelot by mutableStateOf(settings.getBool("library_key_camelot", true))
+        private set
+
+    fun toggleKeyFormat() {
+        keyCamelot = !keyCamelot
+        settings.putBool("library_key_camelot", keyCamelot)
+    }
+
+    private fun deckIsPlaying(d: DeckUi) =
+        if (d.mode == NativeEngine.MODE_INTERNAL) d.playing else abs(d.pitch) > 0.1
+
+    private fun updateKeyReference(list: List<DeckUi>) {
+        for (d in list) {
+            val p = deckIsPlaying(d)
+            if (p && !wasPlaying[d.index]) keyRefDeck = d.index
+            wasPlaying[d.index] = p
+        }
+        var ref = list.getOrNull(keyRefDeck)
+        if (ref == null || !deckIsPlaying(ref)) ref = list.firstOrNull { deckIsPlaying(it) }
+        val base = ref?.track?.let { Keys.parse(it.musicalKey) }
+        val ratio = if (ref == null) 1.0
+        else if (ref.mode == NativeEngine.MODE_INTERNAL) ref.internalPitch else abs(ref.pitch)
+        val next = base?.let { Keys.shift(it, Keys.semitones(ratio)) }
+        if (next != keyReference) {
+            keyReference = next
+            if (searchTerm.contains("key:match", ignoreCase = true)) refreshLibrary()
+        }
+    }
+
     var audio by mutableStateOf(AudioStatus())
         private set
     var tracks by mutableStateOf<List<TrackEntry>>(emptyList())
@@ -485,6 +527,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                     ).also { noteZoneJump(i) }
                 }
                 decks = updated
+                updateKeyReference(updated)
                 if (++deviceCheckTick >= 30) { // about once a second
                     deviceCheckTick = 0
                     if (audio.connected && !NativeEngine.nativeDeviceRunning()) {
@@ -846,7 +889,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             // A synced playlist was ordered on purpose, so the default sort
             // inside one is that order rather than by artist.
             val sort = if (sortBy == "artist" && crate?.kind == Crate.KIND_PLEX_PLAYLIST) "order" else sortBy
-            val list = library.browse(term, sort, src, crate?.id, field, d, only, unsortedView)
+            val list = Keys.filterByTerm(term, keyReference, library.browse(term, sort, src, crate?.id, field, d, only, unsortedView))
             // The query itself cannot be interrupted; drop its result if a
             // newer one has replaced it in the meantime.
             ensureActive()

@@ -380,6 +380,8 @@ class Library(context: Context) {
         val where = StringBuilder()
         val args = mutableListOf<String>()
         for (word in term.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+            // key:match / key:8A depend on the playing deck; the ViewModel applies them (Keys.filterByTerm).
+            if (word.startsWith("key:", ignoreCase = true)) continue
             val cq = Regex("(?i)cue:([yn])").matchEntire(word)
             if (cq != null) {
                 where.append(if (cq.groupValues[1].equals("y", true)) " AND $HAS_CUES_SQL" else " AND NOT $HAS_CUES_SQL")

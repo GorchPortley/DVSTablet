@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P2 | S | sonnet | low | tab | — |
 
 **Files you may touch:** new `app/src/main/java/com/turntablet/dvs/data/Keys.kt`,
 `app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt`, `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`,
@@ -28,9 +28,14 @@
    what is audible. Key lock does not exist, so this is the true key.
 
 ## Acceptance
-- [ ] Parser covers the forms found in Adrian's library (sample `musical_key` values in a test).
+- [x] Parser covers the forms found in Adrian's library (sample `musical_key` values in a test).
 - [ ] Load a track in 8A on a playing deck: 7A, 8A, 9A and 8B tracks are highlighted; `key:match` lists them.
-- [ ] Standard build passes; KeysTest passes.
+- [x] Standard build passes; KeysTest passes.
 
 ## Hardware test (Adrian)
 1. Play a track; the KEY column lights up compatible keys. Search `key:match`: only those.
+
+## Implementation notes (2026-12-14, sonnet)
+- Files changed: data/Keys.kt (new), KeysTest.kt (new), data/Library.kt (browse skips `key:` words), DjViewModel.kt (reference deck tracking + post-query filter), MainActivity.kt, ui/LibraryPane.kt.
+- Build: BUILD SUCCESSFUL; tools/test.ps1 77 run, 0 failed.
+- Deviations from the ticket: `key:` words are filtered in the ViewModel after the SQL query (they depend on the reference deck); the Library.kt change only makes browse() ignore them. Camelot/musical setting is toggled by tapping the KEY column header (stored under the raw pref key `library_key_camelot`) because SetupSheet.kt/Settings.kt are not in the file list. Reference deck = most recently started playing deck (vinyl: |pitch|>0.1; internal: playing flag). Smart-crate/export paths ignore `key:` words. Pitch shift uses whole semitones truncated (|pitch| >= ~6%). `key:match` with no deck playing lists nothing. Sample key spellings are those the importers/tags produce (rekordbox Am/F#m/Bb) plus Camelot/Open Key/long forms; not checked against Adrian's actual library.
