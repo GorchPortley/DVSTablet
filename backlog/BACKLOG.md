@@ -167,6 +167,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 87 | [T-079](tickets/T-079-settings-overhaul.md) | Settings overhaul | P1 | M | opus | tab | T-076 | NEEDS-HW-TEST |
 | 88 | [T-080](tickets/T-080-out-of-memory-crash.md) | App crashes with OutOfMemoryError after running a while | P0 | M | opus | tab | — | NEEDS-HW-TEST |
 | 89 | [T-081](tickets/T-081-device-library-plus.md) | Device Library Plus (exportLibrary.db): export and import | P2 | L | opus | yes | — | TODO |
+| 90 | [T-082](tickets/T-082-memory-cues-and-saved-loops.md) | Memory cues and saved loops (import, show, jump, export) | P2 | M | opus | yes | — | TODO |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
