@@ -86,3 +86,4 @@ analysis FFT for hour-long mixes; PVBR index in the rekordbox export; caiaq.h co
 - [2026-11-30, onn tablet] `uiautomator dump` crashes (NPE in AccessibilityNodeInfoDumper.childNafCheck) on the MIX view, so `tt.py ui`/`tap` and drive.py cannot read that screen; LIBRARY view dumps fine. Likely a Compose node with a null child; try `uiautomator dump --compressed` or a fallback in tt.py.
 - [from T-074] app/src/main/java/com/turntablet/dvs/ui/SetupSheet.kt: add an "MT quality" (High/Light) row; for now it is only a long-press on the MT pill.
 - [from T-076] app/src/main/res/drawable/ic_launcher_*.xml still use the old blue-black #0B0D10 (outside T-076's files)
+- [from T-079] app/src/main/java/com/turntablet/dvs/ui/RecordBar.kt: `RecordingSection()` is no longer called (Settings -> Recording rebuilt in ui/settings/SettingsPages.kt); delete it once T-078 lands.
