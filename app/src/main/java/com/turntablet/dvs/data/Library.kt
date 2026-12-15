@@ -31,6 +31,8 @@ data class TrackEntry(
     val tags: String = "",
     /** 0 = not set, 1-5. Maps onto the rekordbox star rating. */
     val energy: Int = 0,
+    /** Hot cues set on this track; filled by [Library.browse] only, else 0. */
+    val cueCount: Int = 0,
 ) {
     val display: String get() = if (artist.isBlank()) title else "$artist - $title"
 
@@ -256,6 +258,7 @@ class Library(context: Context) {
     }
 
     companion object {
+        private const val HAS_CUES_SQL = "EXISTS (SELECT 1 FROM cues WHERE cues.track_id = t.id)"
         private const val UNSORTED_SQL = "NOT EXISTS (SELECT 1 FROM crate_tracks x " +
             "JOIN crates c ON c.id = x.crate_id WHERE x.track_id = t.id AND c.kind = 0)"
 
@@ -377,6 +380,11 @@ class Library(context: Context) {
         val where = StringBuilder()
         val args = mutableListOf<String>()
         for (word in term.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }) {
+            val cq = Regex("(?i)cue:([yn])").matchEntire(word)
+            if (cq != null) {
+                where.append(if (cq.groupValues[1].equals("y", true)) " AND $HAS_CUES_SQL" else " AND NOT $HAS_CUES_SQL")
+                continue
+            }
             val e = Regex("(?i)e:([0-5])(\\+?)").matchEntire(word)
             if (e != null) {
                 where.append(if (e.groupValues[2].isEmpty()) " AND t.energy = ?" else " AND t.energy >= ?")
@@ -409,7 +417,8 @@ class Library(context: Context) {
         // The crate argument binds inside the JOIN, so it has to come first.
         val ordered = if (crateId != null) listOf(args.removeAt(args.size - 1)) + args else args
         val rows = query(
-            "SELECT t.* FROM tracks t $join WHERE 1=1$where ORDER BY $order",
+            "SELECT t.*, (SELECT COUNT(*) FROM cues WHERE cues.track_id = t.id) AS cue_count " +
+                "FROM tracks t $join WHERE 1=1$where ORDER BY $order",
             ordered.toTypedArray(),
         )
         return if (onTablet == null) rows else rows.filter { !it.isPlex || it.key in onTablet }
@@ -523,6 +532,7 @@ class Library(context: Context) {
             val remote = c.getColumnIndexOrThrow("remote")
             val tags = c.getColumnIndexOrThrow("tags")
             val energy = c.getColumnIndexOrThrow("energy")
+            val cueCount = c.getColumnIndex("cue_count")
             while (c.moveToNext()) {
                 out.add(
                     TrackEntry(
@@ -546,6 +556,7 @@ class Library(context: Context) {
                         remote = c.getString(remote),
                         tags = c.getString(tags),
                         energy = c.getInt(energy),
+                        cueCount = if (cueCount >= 0) c.getInt(cueCount) else 0,
                     ),
                 )
             }
@@ -585,6 +596,11 @@ class Library(context: Context) {
             arrayOf<Any>(trackId, index, position, label),
         )
     }
+
+    fun cueCount(trackId: Long): Int =
+        db.rawQuery("SELECT COUNT(*) FROM cues WHERE track_id = ?", arrayOf(trackId.toString())).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
+        }
 
     fun clearCue(trackId: Long, index: Int) {
         db.delete("cues", "track_id = ? AND idx = ?", arrayOf(trackId.toString(), index.toString()))

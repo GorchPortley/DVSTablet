@@ -1565,7 +1565,16 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         d.track?.let { track ->
             viewModelScope.launch(dbWriter) {
                 library.setCue(track.id, index, pos)
+                refreshCueCount(track.id)
             }
+        }
+    }
+
+    /** Updates the library row's CUES count after a cue is set or cleared (runs on dbWriter). */
+    private suspend fun refreshCueCount(trackId: Long) {
+        val n = library.cueCount(trackId)
+        withContext(Dispatchers.Main) {
+            tracks = tracks.map { if (it.id == trackId && it.cueCount != n) it.copy(cueCount = n) else it }
         }
     }
 
@@ -1579,6 +1588,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         decks[deckIndex].track?.let { track ->
             viewModelScope.launch(dbWriter) {
                 library.clearCue(track.id, index)
+                refreshCueCount(track.id)
             }
         }
     }

@@ -444,6 +444,7 @@ fun LibraryPane(
             Text("KEY", Modifier.width(44.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("BPM", Modifier.width(52.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("E", Modifier.width(20.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text("CUES", Modifier.width(32.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("TIME", Modifier.width(52.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(96.dp + ALPHA_STRIP_GUTTER))
         }
@@ -1891,6 +1892,13 @@ private fun TrackRow(
         Text(
             if (track.energy > 0) track.energy.toString() else "",
             Modifier.width(20.dp),
+            Palette.Accent,
+            fontSize = 12.sp,
+            fontFamily = FontFamily.Monospace,
+        )
+        Text(
+            if (track.cueCount > 0) track.cueCount.toString() else "",
+            Modifier.width(32.dp),
             Palette.Accent,
             fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
