@@ -1,5 +1,8 @@
 package com.turntablet.dvs.data
 
+import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.InputStream
@@ -199,5 +202,118 @@ object LibraryBackup {
                 if (old == null || old.position != pos || old.label != label) library.setCue(t.id, idx, pos, label)
             }
         }
+    }
+}
+
+/**
+ * Automatic backup (T-068) into a folder the user picked once (SAF tree), so the
+ * files outlive an uninstall. Everything here only READS the library; failures
+ * are returned as text and never thrown to the caller.
+ */
+object AutoBackup {
+
+    const val KEY_URI = "auto_backup_uri"
+    const val KEY_LAST = "auto_backup_last"
+    const val KEY_HASH = "auto_backup_hash"
+    const val KEY_SEEN_INSTALL = "auto_backup_seen_install"
+    const val KEEP = 14
+    private const val MIN_INTERVAL_MS = 3_600_000L
+    // Strict on purpose: only files this feature wrote are ever deleted.
+    private val NAME = Regex("""turntablet-backup-\d{4}-\d{2}-\d{2}\.json""")
+
+    fun folderLabel(context: Context, uri: String): String {
+        if (uri.isEmpty()) return ""
+        val u = Uri.parse(uri)
+        return runCatching { DocumentFile.fromTreeUri(context, u)?.name }.getOrNull()
+            ?: u.lastPathSegment.orEmpty()
+    }
+
+    private fun installStamp(context: Context): Long = runCatching {
+        context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+    }.getOrDefault(0L)
+
+    private fun writeTo(context: Context, dir: DocumentFile, name: String, mime: String, write: (OutputStream) -> Unit) {
+        val file = dir.findFile(name) ?: dir.createFile(mime, name)
+            ?: throw java.io.IOException("cannot create $name")
+        val out = context.contentResolver.openOutputStream(file.uri, "wt")
+            ?: throw java.io.IOException("cannot open $name")
+        out.use { write(it) }
+    }
+
+    /**
+     * Runs BEFORE the library database is opened: if the app was just
+     * (re)installed, copies the raw library.db (and its WAL) into the folder so
+     * a schema upgrade can never be the only copy. Read-only on the database;
+     * returns without throwing.
+     */
+    fun preUpgradeSnapshot(context: Context, settings: Settings) {
+        try {
+            val uri = settings.getString(KEY_URI, "")
+            if (uri.isEmpty()) return
+            if (settings.getLong(KEY_SEEN_INSTALL, 0L) == installStamp(context)) return
+            val db = context.getDatabasePath("library.db")
+            if (!db.exists()) return
+            val ver = runCatching {
+                android.database.sqlite.SQLiteDatabase.openDatabase(
+                    db.path, null, android.database.sqlite.SQLiteDatabase.OPEN_READONLY,
+                ).use { it.version }
+            }.getOrDefault(0)
+            val dir = DocumentFile.fromTreeUri(context, Uri.parse(uri)) ?: return
+            val base = "turntablet-backup-pre-upgrade-v$ver-${java.time.LocalDate.now()}"
+            writeTo(context, dir, "$base.db", "application/octet-stream") { out ->
+                db.inputStream().use { it.copyTo(out) }
+            }
+            val wal = java.io.File(db.path + "-wal")
+            if (wal.exists() && wal.length() > 0) {
+                writeTo(context, dir, "$base.db-wal", "application/octet-stream") { out ->
+                    wal.inputStream().use { it.copyTo(out) }
+                }
+            }
+            android.util.Log.i("TurnTablet", "Pre-upgrade library snapshot written: $base")
+        } catch (e: Throwable) {
+            android.util.Log.w("TurnTablet", "Pre-upgrade snapshot failed: ${e.message}")
+        }
+    }
+
+    /** Called once the library is open (so any upgrade has run): marks this install as seen. */
+    fun noteInstall(context: Context, settings: Settings) {
+        settings.putLong(KEY_SEEN_INSTALL, installStamp(context))
+    }
+
+    /**
+     * Writes today's backup if the library content differs from the last one
+     * written and the last one is over an hour old (or [force]). Returns a
+     * status line, or null when nothing was due.
+     */
+    fun backupIfChanged(context: Context, library: Library, settings: Settings, force: Boolean = false): String? {
+        val uri = settings.getString(KEY_URI, "")
+        if (uri.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        if (!force && now - settings.getLong(KEY_LAST, 0L) < MIN_INTERVAL_MS) return null
+        return try {
+            val bytes = java.io.ByteArrayOutputStream().also { LibraryBackup.export(library, it) }.toByteArray()
+            // The export timestamp is the only part that changes with no edit.
+            val stable = bytes.toString(Charsets.UTF_8).lineSequence()
+                .filterNot { it.trimStart().startsWith("\"exported\"") }.joinToString("\n")
+            val hash = stable.hashCode().toString() + ":" + stable.length
+            if (hash == settings.getString(KEY_HASH, "")) return null
+            val dir = DocumentFile.fromTreeUri(context, Uri.parse(uri))
+                ?: throw java.io.IOException("backup folder unavailable")
+            val name = "turntablet-backup-${java.time.LocalDate.now()}.json"
+            writeTo(context, dir, name, "application/json") { it.write(bytes) }
+            settings.putString(KEY_HASH, hash)
+            settings.putLong(KEY_LAST, now)
+            prune(dir)
+            "Library backup written: $name"
+        } catch (e: Throwable) {
+            "Library backup failed: ${e.message ?: e.javaClass.simpleName}"
+        }
+    }
+
+    /** Keeps the newest [KEEP] dated backups; touches nothing else in the folder. */
+    private fun prune(dir: DocumentFile) {
+        val ours = dir.listFiles().filter { f -> f.isFile && f.name?.let { NAME.matches(it) } == true }
+            .sortedByDescending { it.name }
+        for (old in ours.drop(KEEP)) runCatching { old.delete() }
     }
 }

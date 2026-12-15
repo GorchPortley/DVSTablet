@@ -114,6 +114,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         var debugHost: DjViewModel? = null
     }
 
+    // T-068: read-only copy of library.db BEFORE it is opened (and maybe upgraded).
+    private val preUpgradeGuard = com.turntablet.dvs.data.AutoBackup.preUpgradeSnapshot(app, Settings(app))
     val library = Library(app)
     private val cache = PcmCache(app)
     private val plexPrefs = PlexPrefs(app)
@@ -2477,6 +2479,42 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             withContext(Dispatchers.Main) { scanStatus = r.summary }
             refreshCrates()
             refreshLibrary()
+        }
+    }
+
+    // ---- automatic backup (T-068) ----------------------------------------
+
+    var autoBackupFolder by mutableStateOf(settings.getString(com.turntablet.dvs.data.AutoBackup.KEY_URI, ""))
+    var autoBackupLast by mutableStateOf(settings.getLong(com.turntablet.dvs.data.AutoBackup.KEY_LAST, 0L))
+    private val autoBackupBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    fun chooseAutoBackupFolder(uri: Uri) {
+        settings.putString(com.turntablet.dvs.data.AutoBackup.KEY_URI, uri.toString())
+        settings.putString(com.turntablet.dvs.data.AutoBackup.KEY_HASH, "")
+        autoBackupFolder = uri.toString()
+        autoBackupNow()
+    }
+
+    fun autoBackupNow() = runAutoBackup(force = true)
+
+    /** Activity went to the background: back up if the library changed (at most hourly). */
+    fun autoBackupOnStop() = runAutoBackup(force = false)
+
+    private fun runAutoBackup(force: Boolean) {
+        if (!autoBackupBusy.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                com.turntablet.dvs.data.AutoBackup.noteInstall(getApplication(), settings)
+                val msg = com.turntablet.dvs.data.AutoBackup.backupIfChanged(getApplication(), library, settings, force)
+                if (msg != null) withContext(Dispatchers.Main) {
+                    scanStatus = msg
+                    autoBackupLast = settings.getLong(com.turntablet.dvs.data.AutoBackup.KEY_LAST, 0L)
+                }
+            } catch (e: Throwable) {
+                withContext(Dispatchers.Main) { scanStatus = "Library backup failed: ${e.message}" }
+            } finally {
+                autoBackupBusy.set(false)
+            }
         }
     }
 

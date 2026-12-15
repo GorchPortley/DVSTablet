@@ -131,6 +131,10 @@ fun SetupSheet(
     onExportLibrary: () -> Unit = {},
     onExportLibraryCsv: () -> Unit = {},
     onImportLibrary: () -> Unit = {},
+    // T-068 automatic backup folder.
+    autoBackupFolder: String = "",
+    autoBackupLast: Long = 0L,
+    onPickAutoBackup: () -> Unit = {},
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -349,6 +353,19 @@ fun SetupSheet(
                 SmallButton("EXPORT CSV", onExportLibraryCsv)
                 Spacer(Modifier.width(6.dp))
                 SmallButton("IMPORT", onImportLibrary)
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SmallButton("AUTO BACKUP FOLDER", onPickAutoBackup)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (autoBackupFolder.isEmpty()) "not set" else
+                        "$autoBackupFolder - last " + if (autoBackupLast <= 0L) "never" else
+                            java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT, java.text.DateFormat.SHORT)
+                                .format(java.util.Date(autoBackupLast)),
+                    color = Palette.TextDim,
+                    fontSize = 11.sp,
+                )
             }
             if (libraryStatus.isNotBlank()) {
                 Spacer(Modifier.height(4.dp))

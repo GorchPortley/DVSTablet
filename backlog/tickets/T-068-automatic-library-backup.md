@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | tab | T-054 |
+| NEEDS-HW-TEST | P1 | S | sonnet | low | tab | T-054 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/LibraryBackup.kt`,
 `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/ui/SetupSheet.kt`,
@@ -27,7 +27,12 @@ sorting. T-054's EXPORT only helps if he remembers to press it.
 ## Acceptance
 - [ ] With a folder picked, backgrounding after an edit writes a dated backup; no edit, no write.
 - [ ] More than 14 backups: the oldest are removed, nothing else in the folder is touched.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Setup: pick Download/TurnTablet as the auto backup folder. Tag a track, go to the home screen: a dated JSON appears there.
+
+## Implementation notes (2026-12-14, sonnet)
+- Files changed: data/LibraryBackup.kt (new `AutoBackup` object), DjViewModel.kt, MainActivity.kt (picker + onStop), ui/SetupSheet.kt. Settings.kt not needed (existing getString/getLong keys).
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: Library.kt is not a touchable file, so the pre-upgrade backup is not inside onUpgrade. Instead, before `Library` is constructed, if the app was (re)installed since the last run (PackageInfo.lastUpdateTime) and a folder is set, the raw library.db (+ -wal) is copied read-only to `turntablet-backup-pre-upgrade-v<N>-<date>.db` in the folder (synchronous on the VM-init thread, because it must precede the DB open). These .db files never match the delete pattern. "Library changed" is detected by hashing the export minus its timestamp. Pruning matches only `turntablet-backup-YYYY-MM-DD.json`.
