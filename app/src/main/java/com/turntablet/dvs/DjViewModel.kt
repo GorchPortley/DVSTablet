@@ -2648,6 +2648,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                             }
                             if (r.flac > 0) append(" · ${r.flac} FLAC (older players refuse FLAC)")
                             if (r.noGrid > 0) append(" · ${r.noGrid} without a grid (not analysed)")
+                            append(" · eject the stick in Android before unplugging it")
                         }
                     }
                 }

@@ -198,8 +198,7 @@ object RekordboxExport {
 
         fun writeBytes(path: String, data: ByteArray) {
             val f = create(dir(path.substringBeforeLast('/')), path.substringAfterLast('/'))
-            val out = context.contentResolver.openOutputStream(f.uri, "w") ?: throw IOException("cannot write $path")
-            out.use { it.write(data) }
+            writeSynced(context, f.uri, path) { it.write(data) }
         }
 
         /**
@@ -272,20 +271,40 @@ object RekordboxExport {
         }
     }
 
+    /**
+     * Opens [uri] on the stick truncated ("wt": plain "w" may leave the old
+     * tail when a shorter file replaces a longer one), runs [body], then
+     * fsyncs before closing. Without the sync, Android's FAT driver keeps the
+     * file sizes and FAT in its cache; a stick pulled soon after "export
+     * done" then held 0-byte files and the data ended up in LOST.DIR (seen
+     * on Adrian's stick, 2026-12-15).
+     */
+    private inline fun writeSynced(context: Context, uri: Uri, what: String, body: (java.io.OutputStream) -> Unit) {
+        val pfd = context.contentResolver.openFileDescriptor(uri, "wt") ?: throw IOException("cannot write $what")
+        pfd.use { p ->
+            java.io.FileOutputStream(p.fileDescriptor).use { o ->
+                body(o)
+                o.flush()
+                p.fileDescriptor.sync()
+            }
+        }
+    }
+
     /** Copies [from] to [to]; false if [isCancelled] stopped it part way. */
     private fun copy(context: Context, from: Uri, to: Uri, isCancelled: () -> Boolean): Boolean {
         val input = context.contentResolver.openInputStream(from) ?: throw IOException("cannot read source")
-        val output = context.contentResolver.openOutputStream(to, "w") ?: throw IOException("cannot write to stick")
         input.use { i ->
-            output.use { o ->
+            var cancelled = false
+            writeSynced(context, to, "to stick") { o ->
                 val buf = ByteArray(256 * 1024)
                 while (true) {
-                    if (isCancelled()) return false
+                    if (isCancelled()) { cancelled = true; break }
                     val n = i.read(buf)
                     if (n < 0) break
                     o.write(buf, 0, n)
                 }
             }
+            if (cancelled) return false
         }
         return true
     }
