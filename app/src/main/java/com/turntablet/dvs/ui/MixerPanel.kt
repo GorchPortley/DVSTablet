@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -71,27 +72,27 @@ fun MixerPanel(vm: DjViewModel, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .width(340.dp)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(8.dp))
             .background(Palette.Panel)
-            .border(1.dp, Palette.Border, RoundedCornerShape(6.dp))
-            .padding(6.dp),
+            .border(1.dp, Palette.Border, RoundedCornerShape(8.dp))
+            .padding(8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Row(verticalAlignment = Alignment.Top) {
             ChannelStrip(vm, 0, meters[0])
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(8.dp))
             MasterSection(vm, meters[NativeEngine.MIX_PEAK_MASTER], meters[NativeEngine.MIX_PEAK_CUE])
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(8.dp))
             ChannelStrip(vm, 1, meters[1])
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             MixChip("SMOOTH", vm.mixCrossfaderCurve < 0.5f) { vm.mixerCrossfaderCurve(0f) }
             Spacer(Modifier.width(4.dp))
             HFader(
                 value = vm.mixCrossfader,
                 onChange = vm::mixerCrossfader,
-                modifier = Modifier.weight(1f).height(40.dp),
+                modifier = Modifier.weight(1f).height(44.dp),
             )
             Spacer(Modifier.width(4.dp))
             MixChip("CUT", vm.mixCrossfaderCurve >= 0.5f) { vm.mixerCrossfaderCurve(1f) }
@@ -329,17 +330,18 @@ private fun PeakMeter(peak: Float, modifier: Modifier) {
 private fun MixChip(label: String, selected: Boolean, wide: Boolean = false, onClick: () -> Unit) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
+            .clip(RoundedCornerShape(6.dp))
             .background(if (selected) Palette.Accent.copy(alpha = 0.25f) else Palette.PanelHigh)
-            .border(1.dp, if (selected) Palette.Accent else Palette.Border, RoundedCornerShape(4.dp))
+            .border(1.dp, if (selected) Palette.Accent else Palette.Border, RoundedCornerShape(6.dp))
             .clickable { onClick() }
-            .padding(horizontal = if (wide) 10.dp else 6.dp, vertical = 5.dp),
+            .heightIn(min = 44.dp)
+            .padding(horizontal = if (wide) 12.dp else 8.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             label,
             color = if (selected) Palette.Accent else Palette.TextDim,
-            fontSize = 10.sp,
+            fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
         )
     }
