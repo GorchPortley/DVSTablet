@@ -69,6 +69,8 @@ data class DeckUi(
     val waveform: Waveform? = null,
     val scope: FloatArray = FloatArray(0),
     val scopeCount: Int = 0,
+    /** T-067: needle-drop cue zones are on and the deck is in REL. */
+    val cueZones: Boolean = false,
 )
 
 data class AudioStatus(
@@ -324,6 +326,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     private val stateBuf = DoubleArray(NativeEngine.ST_SIZE)
     private val previewBuf = DoubleArray(NativeEngine.PV_SIZE)
     private val scopeBufs = Array(NUM_DECKS) { FloatArray(SCOPE_POINTS * 2) }
+    /** T-067 zone-jump counts already reported; here because the poll starts in init. */
+    private val zoneJumpsSeen = IntArray(NUM_DECKS)
     private var pollJob: Job? = null
     private var prefetchJob: Job? = null
     private var analyzeJob: Job? = null
@@ -418,6 +422,32 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         // needs deviceDispatcher and lastNiDevice, declared further down.
     }
 
+    // ---- needle-drop cue zones (T-067) ---------------------------------
+
+    /** App-wide; the engine applies it to decks in REL only. */
+    var cueZones by mutableStateOf(false)
+        private set
+
+    /** Named `enable...`: a `setCueZones` would clash with the property's setter. */
+    fun enableCueZones(on: Boolean) {
+        cueZones = on
+        NativeEngine.nativeSetCueZones(on)
+        settings.putBool(Settings.CUE_ZONES, on)
+    }
+
+    /** Reads [stateBuf] just filled for [deck]; reports a new zone jump on the status line. */
+    private fun noteZoneJump(deck: Int) {
+        val jumps = stateBuf[NativeEngine.ST_ZONE_JUMPS].toInt()
+        if (jumps == zoneJumpsSeen[deck]) return
+        zoneJumpsSeen[deck] = jumps
+        val zone = stateBuf[NativeEngine.ST_ZONE_LAST].toInt() + 1
+        scanStatus = "Deck ${deck + 1}: Zone $zone -> cue $zone"
+    }
+
+    init {
+        if (settings.getBool(Settings.CUE_ZONES, false)) enableCueZones(true)
+    }
+
     // ---- polling --------------------------------------------------------
 
     private var deviceCheckTick = 0
@@ -451,7 +481,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                         mode = stateBuf[NativeEngine.ST_MODE].toInt(),
                         scope = scopeBufs[i],
                         scopeCount = n,
-                    )
+                        cueZones = stateBuf[NativeEngine.ST_ZONES] != 0.0,
+                    ).also { noteZoneJump(i) }
                 }
                 decks = updated
                 if (++deviceCheckTick >= 30) { // about once a second

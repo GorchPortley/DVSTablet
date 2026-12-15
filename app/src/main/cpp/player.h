@@ -7,12 +7,31 @@
 #pragma once
 
 #include <atomic>
+#include <cmath>
 #include <cstdint>
 
 #include "timecode.h"
 #include "track.h"
 
 namespace tt {
+
+// Needle-drop cue zones (T-067), REL mode only. The first kCueZoneCount
+// minutes of the control record are one-minute zones; a needle drop into
+// zone N plays hot cue N, the way Serato's "Drop to Cue Points" does.
+constexpr double kCueZoneSeconds = 60.0;
+constexpr int kCueZoneCount = 8;
+// A position jump bigger than this is a needle drop, not a scratch.
+constexpr double kCueZoneDropSeconds = 2.0;
+
+// The zone (0-based) selected by a jump of `jumpSeconds` along the record
+// that lands at `recordSeconds`, or -1 for none. Pure, for the host test.
+inline int cueZoneForDrop(double jumpSeconds, double recordSeconds) {
+    if (!(std::fabs(jumpSeconds) > kCueZoneDropSeconds)) return -1;
+    if (!(recordSeconds >= 0.0)) return -1;
+    const double z = recordSeconds / kCueZoneSeconds;
+    if (z >= static_cast<double>(kCueZoneCount)) return -1;
+    return static_cast<int>(z);
+}
 
 enum class DeckMode {
     Absolute,  // needle position maps to track position - full needle drop
@@ -37,6 +56,9 @@ struct DeckState {
     double loopOut = 0.0;
     int mode = 0;
     bool playing = false;      // Internal-mode transport
+    bool cueZones = false;     // T-067: zones on and the deck is in REL
+    int zoneJumps = 0;         // count of zone-triggered cue jumps
+    int lastZone = -1;         // 0-based zone of the latest one
 };
 
 class Player {
@@ -78,6 +100,9 @@ public:
     double cuePoint(int index) const;
     void jumpToCue(int index);
 
+    // T-067 needle-drop cue zones; only acts in Relative mode.
+    void setCueZones(bool on) { cueZones_.store(on, std::memory_order_relaxed); }
+
     void setLoop(double inSeconds, double outSeconds);
     void setLoopEnabled(bool on) { loopEnabled_ = on; }
     void clearLoop();
@@ -100,7 +125,13 @@ public:
 
 private:
     void syncToTimecode();
-    void retarget();
+    // Returns true when it jumped (a needle drop) rather than nudged.
+    bool retarget();
+    // retarget()'s skip test alone: jumps position_ if it is too far out.
+    bool skipToTarget();
+    // Relative mode with cue zones on: follow the needle, but keep the
+    // track where it is unless a drop lands in a zone with a cue set.
+    void followNeedle();
     // Renders one contiguous run with no loop boundary inside it.
     void renderChunk(float* out, unsigned frames, double step, double startVol,
                      double endVol);
@@ -139,6 +170,13 @@ private:
     bool timecodeDisconnected_ = false;
 
     double cues_[kNumCues] = {-1, -1, -1, -1, -1, -1, -1, -1};
+
+    std::atomic<bool> cueZones_{false};
+    // False until one block has lined position_ up with the needle, so the
+    // first sync after entering REL (or turning zones on) is not a "drop".
+    bool zoneArmed_ = false;
+    std::atomic<int> zoneJumps_{0};
+    std::atomic<int> lastZone_{-1};
 
     bool loopEnabled_ = false;
     double loopIn_ = 0.0;

@@ -273,6 +273,8 @@ fun SetupSheet(
                 internalMixer,
             ) { onOutputMode(true) }
 
+            CueZonesSection()
+
             // ---- routing ----
             SectionTitle("CHANNEL ROUTING")
             Text(
@@ -658,6 +660,27 @@ private fun SmallButton(label: String, onClick: () -> Unit) {
     ) {
         Text(label, color = Palette.Text, fontSize = 10.sp, fontWeight = FontWeight.Bold)
     }
+}
+
+/**
+ * Needle-drop cue zones (T-067). Self-contained like the Pioneer section, so
+ * the sheet's parameter list and its call site stay untouched.
+ */
+@Composable
+private fun CueZonesSection() {
+    val vm: DjViewModel = viewModel()
+    SectionTitle("CUE ZONES (REL)")
+    Choice(
+        "Off",
+        "REL ignores where the needle is dropped",
+        !vm.cueZones,
+    ) { vm.enableCueZones(false) }
+    Spacer(Modifier.height(4.dp))
+    Choice(
+        "On",
+        "In REL, dropping the needle into minute N of the record plays hot cue N (1-8)",
+        vm.cueZones,
+    ) { vm.enableCueZones(true) }
 }
 
 /**

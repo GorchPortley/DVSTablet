@@ -39,6 +39,7 @@ class Settings(context: Context) {
         const val SORT_START_PCT = "sort_start_pct"
         const val ZOOM_SECONDS = "zoom_seconds"
         const val OUTPUT_INTERNAL_MIXER = "output_internal_mixer"
+        const val CUE_ZONES = "cue_zones"
 
         fun inputPair(deck: Int) = "input_pair_$deck"
         fun outputPair(deck: Int) = "output_pair_$deck"

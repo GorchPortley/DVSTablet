@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | opus | medium | yes | — |
+| NEEDS-HW-TEST | P1 | M | opus | medium | yes | — |
 
 **Files you may touch:** `app/src/main/cpp/player.h`, `app/src/main/cpp/player.cpp`,
 `app/src/main/cpp/engine.cpp`, `app/src/main/cpp/jni_bridge.cpp` + `NativeEngine.kt` (one setter at
@@ -45,10 +45,28 @@ fits this engine. If the research shows a different, better-established mapping,
 ## Acceptance
 - [ ] Setting off: REL behaves exactly as before.
 - [ ] Setting on: needle drop into minute 3 jumps to hot cue 3; scratching within a zone never jumps.
-- [ ] README documents the zones and where they sit on the record.
-- [ ] Standard build passes.
+- [x] README documents the zones and where they sit on the record.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Setup: Cue zones ON. Deck in REL, track with cues 1-4 set.
 2. Drop the needle just after the 2-minute marker: the track jumps to cue 3 and plays from there. Scratch and back-cue: no jumps.
 3. Drop into a zone whose cue is empty: plays on from where it was, as normal REL.
+
+## Implementation notes (2026-12-14, Opus 5.5)
+- Files changed: `player.h`, `player.cpp`, `jni_bridge.cpp`, `NativeEngine.kt`, `DjViewModel.kt`,
+  `ui/SetupSheet.kt`, `ui/DeckPanel.kt`, `data/Settings.kt`, `README.md`; new host test
+  `app/src/test/cpp/cue_zones_test.cpp` (12/12 pass with g++).
+- Build: BUILD SUCCESSFUL; `tools/test.ps1` 70 run, 0 failed.
+- Research: Serato DJ Pro "Drop to Cue Points" = first 8 one-minute sections, REL only, cue N
+  if set (Scratch Live: 5). rekordbox has no zone mode. Ticket mapping kept.
+- Detector: REL had no needle tracking, so with zones on REL now runs the existing
+  `retarget()` skip test (`followNeedle()`); a skip moves the offset with the needle (track
+  unaffected) unless it is > 2 s into a zone with a cue. With zones on, REL also gets ABS's
+  small sync-pitch nudge toward the needle (removed in the follow-up below). Setting off: unchanged code path.
+- Deviations from the ticket: `engine.cpp` not needed (JNI setter loops the decks); new host
+  test file added per the dispatcher's instruction.
+- Follow-up (2026-12-14): REL+zones no longer gets ABS's pitch nudge. The skip test is split
+  out of `retarget()` as `skipToTarget()`; `followNeedle()` uses only that, and the
+  sync-pitch decay still runs in REL, so REL sounds the same with zones on or off except
+  at a zone jump. ABS unchanged. Build: BUILD SUCCESSFUL; tests 70/0; host zone test passes.

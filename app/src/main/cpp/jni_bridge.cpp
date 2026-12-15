@@ -261,6 +261,12 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetMode(JNIEnv
     g_engine.deck(deck).setMode(static_cast<tt::DeckMode>(mode));
 }
 
+// T-067 needle-drop cue zones, one app-wide setting applied to every deck.
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetCueZones(JNIEnv*, jobject,
+                                                                              jboolean on) {
+    for (int i = 0; i < tt::Engine::kMaxDecks; i++) g_engine.deck(i).setCueZones(on == JNI_TRUE);
+}
+
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetInternalPitch(JNIEnv*, jobject,
                                                                                    jint deck,
                                                                                    jdouble p) {
@@ -431,7 +437,7 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeGetDeckState(J
     // Keep this count, the array below, and NativeEngine.ST_SIZE in step.
     // Writing past the end here corrupts the stack rather than failing
     // gracefully, which is exactly how it announced itself.
-    constexpr int kStateSize = 14;
+    constexpr int kStateSize = 17;
     if (!outArr || env->GetArrayLength(outArr) < kStateSize) return;
     const tt::DeckState s = g_engine.deck(deck).snapshot();
 
@@ -450,6 +456,9 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeGetDeckState(J
     v[11] = static_cast<double>(s.mode);
     v[12] = s.playing ? 1.0 : 0.0;
     v[13] = g_engine.deck(deck).internalPitch();
+    v[14] = s.cueZones ? 1.0 : 0.0;
+    v[15] = static_cast<double>(s.zoneJumps);
+    v[16] = static_cast<double>(s.lastZone);
 
     env->SetDoubleArrayRegion(outArr, 0, kStateSize, v);
 }
