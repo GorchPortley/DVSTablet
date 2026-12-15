@@ -146,7 +146,26 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     private var keyRefDeck = -1
     private var wasPlaying = BooleanArray(NUM_DECKS)
 
-    /** Camelot key of the reference deck, moved by its pitch (no key lock), or null. */
+    /**
+     * T-074: per-deck MT (master tempo / key lock), saved. Declared here
+     * because the key match below reads it from the first poll: a deck
+     * with MT on keeps its original key whatever its pitch.
+     */
+    var keyLockDecks by mutableStateOf(List(NUM_DECKS) { settings.getBool(Settings.keyLock(it), false) })
+        private set
+
+    fun toggleKeyLock(deckIndex: Int) {
+        val on = !keyLockDecks[deckIndex]
+        keyLockDecks = keyLockDecks.toMutableList().also { it[deckIndex] = on }
+        NativeEngine.nativeSetKeyLock(deckIndex, on)
+        settings.putBool(Settings.keyLock(deckIndex), on)
+    }
+
+    init {
+        keyLockDecks.forEachIndexed { i, on -> if (on) NativeEngine.nativeSetKeyLock(i, true) }
+    }
+
+    /** Camelot key of the reference deck, moved by its pitch (unless MT is on), or null. */
     var keyReference by mutableStateOf<CamelotKey?>(null)
         private set
 
@@ -225,7 +244,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         var ref = list.getOrNull(keyRefDeck)
         if (ref == null || !deckIsPlaying(ref)) ref = list.firstOrNull { deckIsPlaying(it) }
         val base = ref?.track?.let { Keys.parse(it.musicalKey) }
-        val ratio = if (ref == null) 1.0
+        val ratio = if (ref == null || keyLockDecks.getOrElse(ref.index) { false }) 1.0
         else if (ref.mode == NativeEngine.MODE_INTERNAL) ref.internalPitch else abs(ref.pitch)
         val next = base?.let { Keys.shift(it, Keys.semitones(ratio)) }
         if (next != keyReference) {

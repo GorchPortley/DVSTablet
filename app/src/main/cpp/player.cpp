@@ -31,6 +31,10 @@ void Player::init(unsigned sampleRate) {
     haveTarget_ = false;
     volume_ = 0.0;
     timecodeDisconnected_ = false;
+    stretch_.init(sampleRate);
+    klGate_.reset();
+    klEngaged_ = false;
+    klFade_ = 0;
 }
 
 void Player::setTrack(Track* t) {
@@ -297,6 +301,71 @@ void Player::renderChunk(float* out, unsigned frames, double step, double startV
     lock_.clear(std::memory_order_release);
 }
 
+void Player::renderStretched(float* out, unsigned frames, double step, double startVol,
+                             double endVol) {
+    if (frames == 0) return;
+    if (lock_.test_and_set(std::memory_order_acquire)) {
+        std::memset(out, 0, sizeof(float) * frames * 2);
+        return;
+    }
+    Track* tr = track_;
+    if (!tr || !tr->valid() || tr->frames() <= 0) {
+        std::memset(out, 0, sizeof(float) * frames * 2);
+        lock_.clear(std::memory_order_release);
+        return;
+    }
+    PcmSource src;
+    src.data = tr->at(0);
+    src.frames = tr->frames();
+    src.rate = tr->rate();
+    stretch_.render(src, out, frames, position_ - offset_, step, klGate_.smooth, startVol,
+                    endVol);
+    lock_.clear(std::memory_order_release);
+}
+
+void Player::renderPath(float* out, unsigned frames, double step, double startVol,
+                        double endVol) {
+    if (klFade_ == 0) {
+        if (klEngaged_) {
+            renderStretched(out, frames, step, startVol, endVol);
+        } else {
+            renderChunk(out, frames, step, startVol, endVol);
+        }
+        return;
+    }
+    // Crossfade between the vinyl and key-locked paths, in short runs on
+    // the stack (no allocation here). Both read from position_, so it is
+    // stepped along per run and put back for collect() to advance.
+    constexpr unsigned kRun = 128;
+    float vinyl[kRun * 2];
+    float locked[kRun * 2];
+    const double p0 = position_;
+    unsigned done = 0;
+    while (done < frames) {
+        const unsigned n = std::min(kRun, frames - done);
+        const double v0 = startVol + (endVol - startVol) * (double(done) / frames);
+        const double v1 = startVol + (endVol - startVol) * (double(done + n) / frames);
+        renderChunk(vinyl, n, step, v0, v1);
+        renderStretched(locked, n, step, v0, v1);
+        const float* to = klEngaged_ ? locked : vinyl;
+        const float* from = klEngaged_ ? vinyl : locked;
+        float* o = out + done * 2;
+        for (unsigned s = 0; s < n; s++) {
+            float g = 1.0f;
+            if (klFade_ > 0) {
+                g = 1.0f - (static_cast<float>(klFade_) - 0.5f) /
+                               static_cast<float>(kKeyLockFadeFrames);
+                klFade_--;
+            }
+            o[s * 2] = to[s * 2] * g + from[s * 2] * (1.0f - g);
+            o[s * 2 + 1] = to[s * 2 + 1] * g + from[s * 2 + 1] * (1.0f - g);
+        }
+        position_ += step * n;
+        done += n;
+    }
+    position_ = p0;
+}
+
 void Player::collect(float* out, unsigned frames) {
     const double dt = sampleDt_ * frames;
 
@@ -346,6 +415,22 @@ void Player::collect(float* out, unsigned frames) {
     const double effPitch = pitch_ * syncPitch_;
     const double step = sampleDt_ * effPitch;
 
+    // Master tempo (T-074): key-locked only while the deck runs steadily
+    // near nominal speed; scratches, spin-backs, stops and big pitch
+    // changes play as vinyl. With it off on this deck klEngaged_ stays
+    // false and renderPath() is renderChunk(), exactly as before.
+    bool klWant = false;
+    if (keyLock_.load(std::memory_order_relaxed)) {
+        klWant = klGate_.update(effPitch, dt, mode_ == DeckMode::Internal);
+    } else {
+        klGate_.reset();
+    }
+    if (klWant != klEngaged_) {
+        klEngaged_ = klWant;
+        klFade_ = kKeyLockFadeFrames;
+        if (klWant) stretch_.reset();
+    }
+
     // A quantized cue jump (T-072) waits for the next beat below. If the
     // deck has since stopped, left REL/INT or lost its grid, there is no
     // beat to wait for: jump now, as an unquantized trigger would.
@@ -360,6 +445,7 @@ void Player::collect(float* out, unsigned frames) {
     // idle preview): the interpolator would only multiply by zero.
     if (step == 0.0 && volume_ == 0.0 && targetVolume == 0.0) {
         std::memset(out, 0, sizeof(float) * frames * 2);
+        klFade_ = 0;  // nothing audible to fade between
         if (slipActive_) slipPos_ = slipAdvance(slipPos_, slipSpd, frames, sampleDt_);
         slipGhost_.store(slipActive_ ? slipPos_ : -1.0, std::memory_order_relaxed);
         return;
@@ -408,7 +494,7 @@ void Player::collect(float* out, unsigned frames) {
         const double chunkEndVol =
             volume_ + (targetVolume - volume_) * (double(done + chunk) / frames);
 
-        renderChunk(out + done * 2, chunk, step, vol, chunkEndVol);
+        renderPath(out + done * 2, chunk, step, vol, chunkEndVol);
 
         position_ += step * chunk;
         vol = chunkEndVol;
@@ -440,7 +526,8 @@ void Player::collect(float* out, unsigned frames) {
         }
     }
 
-    if (slipReturned) {
+    // Key-locked, the stretcher saw the jump and crossfades it itself.
+    if (slipReturned && !klEngaged_) {
         // Crossfade out of where the event left the track, so the return
         // does not click. A fixed stack buffer: no allocation here.
         const unsigned n = std::min(frames, kSlipFadeFrames);

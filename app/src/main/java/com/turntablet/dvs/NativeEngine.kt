@@ -116,6 +116,8 @@ object NativeEngine {
     external fun nativeJumpToCue(deck: Int, index: Int)
     /** T-073: slip mode for one deck (ignored in ABS). */
     external fun nativeSetSlip(deck: Int, on: Boolean)
+    /** T-074: master tempo (key lock) for one deck. */
+    external fun nativeSetKeyLock(deck: Int, on: Boolean)
     /** T-073: hot cue press-and-hold; with slip on the release returns. */
     external fun nativeHoldCue(deck: Int, index: Int)
     external fun nativeReleaseCue(deck: Int, index: Int)

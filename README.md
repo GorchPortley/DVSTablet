@@ -419,6 +419,42 @@ sample at zero pitch without that would leave a DC offset rather than
 silence. Verified on hardware at 1.007x speed against wall clock, with a
 44.1 kHz track through a 48 kHz device.
 
+### Master tempo (key lock, T-074)
+
+The per-deck **MT** pill (saved, default off) changes tempo without changing
+key. It is a WSOLA time-stretcher written for this project
+(`timestretch.{h,cpp}`), not a vendored library. Candidates were Signalsmith
+Stretch (MIT), SoundTouch (LGPL-2.1) and Rubber Band (GPL-2+); none was on
+this machine and the session had no clearance to download one, and the
+in-house WSOLA fits the deck better anyway:
+
+- The whole track is already in memory, so segments are read straight from
+  the PCM: no input/output FIFOs, nothing allocated at load or ever.
+- Each 40 ms segment starts at the deck's playhead (centred for the speed),
+  nudged within +-8 ms to the best join with the previous one, and they
+  crossfade over 10 ms. Audio stays within about +-10 ms of the playhead
+  (host test: worst 2.5 ms on a click track at +-8%), so there is **no
+  latency to compensate**: waveform, cues, quantize, slip and cue zones see
+  the same position as before. Seeks, loop wraps and slip returns are
+  detected and joined at once.
+- Timecode jitter only moves where a segment starts, never the pitch, so it
+  cannot warble the key. The speed is still smoothed (50 ms) for the gate and
+  the centring.
+- Cost: host benchmark (`keylock_test.cpp`) puts two key-locked decks at
+  about 4x the vinyl path, ~1.1% of one desktop core; a search per segment is
+  ~25k multiply-adds. Not yet measured on the onn: compare the caiaq
+  diagnostics' max process time and late blocks with MT on and off.
+
+Key lock lets go (plays as vinyl, 5 ms crossfade) when the speed is more than
+25% off nominal, reversed, or more than 6% off its own smoothed value (a hand
+on the record, a brake), and in ABS/REL returns only after 150 ms steady. In
+INT the fader is exact, so it engages at once and follows fader moves.
+Quality is that of WSOLA: clean on rhythmic material at +-8%, some phasiness
+on sustained pads near the band edges. Signalsmith Stretch is the upgrade
+path if that matters; it would sit behind the same `TimeStretch::render()`.
+With MT off the deck renders through exactly the old code. The key match
+(T-071) treats an MT deck as playing in its original key.
+
 ### Preview (PFL)
 
 A third player, separate from both decks, for auditioning a track before

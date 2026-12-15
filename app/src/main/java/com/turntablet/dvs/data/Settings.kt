@@ -46,6 +46,7 @@ class Settings(context: Context) {
         fun outputPair(deck: Int) = "output_pair_$deck"
         fun inputSwap(deck: Int) = "input_swap_$deck"
         fun inputGainDb(deck: Int) = "input_gain_db_$deck"
+        fun keyLock(deck: Int) = "key_lock_$deck"
     }
 
     fun getInt(key: String, default: Int): Int = sp.getInt(key, default)

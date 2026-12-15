@@ -8,6 +8,7 @@ add_library(turntable SHARED
         jni_bridge.cpp
         engine.cpp
         player.cpp
+        timestretch.cpp
         timecode.cpp
         track.cpp
         analysis.cpp

@@ -313,6 +313,13 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetSlip(JNIEnv
     g_engine.deck(deck).setSlip(on == JNI_TRUE);
 }
 
+// T-074 master tempo (key lock), per deck.
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetKeyLock(JNIEnv*, jobject,
+                                                                             jint deck,
+                                                                             jboolean on) {
+    g_engine.deck(deck).setKeyLock(on == JNI_TRUE);
+}
+
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeHoldCue(JNIEnv*, jobject,
                                                                           jint deck, jint index) {
     g_engine.deck(deck).holdCue(index);

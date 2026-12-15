@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | L | opus | high | yes | — |
+| NEEDS-HW-TEST | P1 | L | opus | high | yes | — |
 
 **Files you may touch:** `app/src/main/cpp/player.h`, `app/src/main/cpp/player.cpp`, `app/src/main/cpp/engine.cpp`,
 a new `app/src/main/cpp/timestretch.{h,cpp}`, a vendored library under `app/src/main/cpp/third_party/<lib>/`
@@ -51,3 +51,23 @@ pitch-fader changes alter tempo only; the key stays.
 1. INT, MT on, pitch +8%: the track is faster but stays in key against the other deck at 0%.
 2. REL, MT on: ride the pitch fader ±6% - tempo follows, key does not. Scratch: sounds like vinyl.
 3. Both decks MT on for a whole mix: no new crackles.
+
+## Implementation notes (2026-12-14, Opus 5.5)
+- Files changed: `app/src/main/cpp/timestretch.{h,cpp}` (new), `player.h`, `player.cpp`,
+  `CMakeLists.txt`, `jni_bridge.cpp` (`nativeSetKeyLock`), `NativeEngine.kt`, `DjViewModel.kt`
+  (`keyLockDecks`, `toggleKeyLock`, key match uses ratio 1.0 for an MT deck), `ui/DeckPanel.kt`
+  (MT pill), `data/Settings.kt` (`key_lock_<deck>`), `README.md` ("Master tempo"),
+  `app/src/test/cpp/keylock_test.cpp` (new).
+- Build: BUILD SUCCESSFUL (release, both ABIs). `tools/test.ps1`: 77 run, 0 failed. Host tests:
+  keylock, slip, quantize, cue_zones, mixer, pioneer_djm, analysis all pass.
+- Deviations from the ticket: no library vendored. None of the candidates was on disk and the
+  session had no clearance to download one, so the stretcher is an in-house WSOLA (GPL-3) that
+  reads segments straight from the in-memory track, each anchored to the playhead: no buffers
+  to allocate, audio within ~+-10 ms of the playhead (host: worst 2.5 ms), so step 5's latency
+  compensation is not needed and position reporting is unchanged. Signalsmith Stretch (MIT) is
+  the documented upgrade path behind `TimeStretch::render()`. CPU is a host-benchmark estimate
+  only (two MT decks ~4x the vinyl path, ~1.1% of a desktop core); no on-device figure yet - read
+  the caiaq diagnostics' max process time / late blocks with MT on vs off. Step 4's "report
+  per-block render time" uses those existing counters; no new counter was added.
+- "MT off: unchanged" box left unticked (needs the tablet), though with MT off `renderPath()` is
+  `renderChunk()` and no other path changes.

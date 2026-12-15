@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include "timecode.h"
+#include "timestretch.h"
 #include "track.h"
 
 namespace tt {
@@ -208,6 +209,10 @@ public:
         cueHold_.compare_exchange_strong(held, -1, std::memory_order_acq_rel);
     }
 
+    // T-074 master tempo (key lock), per deck. collect() decides block by
+    // block whether it actually engages (KeyLockGate).
+    void setKeyLock(bool on) { keyLock_.store(on, std::memory_order_relaxed); }
+
     void setLoop(double inSeconds, double outSeconds);
     void setLoopEnabled(bool on) { loopEnabled_ = on; }
     void clearLoop();
@@ -240,6 +245,13 @@ private:
     // Renders one contiguous run with no loop boundary inside it.
     void renderChunk(float* out, unsigned frames, double step, double startVol,
                      double endVol);
+    // renderChunk() at the track's own pitch, through the stretcher (T-074).
+    void renderStretched(float* out, unsigned frames, double step, double startVol,
+                         double endVol);
+    // Whichever of the two the key lock state asks for, crossfading on a
+    // change. With key lock off and no fade running it is renderChunk().
+    void renderPath(float* out, unsigned frames, double step, double startVol,
+                    double endVol);
     // Slip (T-073), all on the audio thread. slipUpdate() runs once per
     // block before rendering; it returns true when the event just ended
     // and the track has been moved back to the slip position.
@@ -312,6 +324,13 @@ private:
     bool slipScratch_ = false;
     bool prevPlaying_ = false;
     ScratchDetector scratch_;
+
+    // Master tempo (T-074). The UI writes only keyLock_.
+    std::atomic<bool> keyLock_{false};
+    KeyLockGate klGate_;
+    TimeStretch stretch_;
+    bool klEngaged_ = false;   // the path being faded to / playing
+    unsigned klFade_ = 0;      // frames left of the path crossfade
 
     bool loopEnabled_ = false;
     double loopIn_ = 0.0;
