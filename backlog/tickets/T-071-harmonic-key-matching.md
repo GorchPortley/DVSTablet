@@ -28,7 +28,7 @@
    what is audible. Key lock does not exist, so this is the true key.
 
 ## Acceptance
-- [x] Parser covers the forms found in Adrian's library (sample `musical_key` values in a test).
+- [ ] Parser covers the forms found in Adrian's library (sample `musical_key` values in a test).
 - [ ] Load a track in 8A on a playing deck: 7A, 8A, 9A and 8B tracks are highlighted; `key:match` lists them.
 - [x] Standard build passes; KeysTest passes.
 
