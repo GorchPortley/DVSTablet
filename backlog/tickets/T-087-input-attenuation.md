@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | yes | — |
+| NEEDS-HW-TEST | P2 | S | sonnet | low | yes | — |
 
 **Files you may touch:** the input gain/trim/boost code in `app/src/main/cpp/` (engine/timecode input
 path) and its JNI setter, `NativeEngine.kt`, `DjViewModel.kt`, `ui/settings/*.kt`, `data/Settings.kt`.
@@ -21,7 +21,13 @@ timecode signal can be too strong.
 
 ## Acceptance
 - [ ] Gain can go negative; the timecode scope shrinks accordingly; 0 dB unchanged.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. A deck whose scope ring is too big: set -6 dB; the ring shrinks and tracking stays solid.
+
+## Implementation notes (2026-12-15, Sonnet 5.5)
+- Files changed: ui/settings/SettingsPages.kt (Segmented replaced by -/+ 1 dB stepper, -24..+30, clipping note), DjViewModel.kt (setInputGainDb and load coerce to -24..30), README.md (settled note).
+- Native: engine.h setInputGain already clamps 0.05..64 linear (-26..+36 dB), so no C++/JNI change; gain is a plain aligned float read per block.
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none

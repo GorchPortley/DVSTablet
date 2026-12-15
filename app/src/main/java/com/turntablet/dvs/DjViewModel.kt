@@ -474,9 +474,10 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setInputGainDb(deck: Int, db: Int) {
         if (deck !in inputGainDb.indices) return
-        inputGainDb[deck] = db
-        NativeEngine.nativeSetInputGain(deck, Math.pow(10.0, db / 20.0).toFloat())
-        settings.putInt(Settings.inputGainDb(deck), db)
+        val v = db.coerceIn(-24, 30) // T-087: negative = attenuation
+        inputGainDb[deck] = v
+        NativeEngine.nativeSetInputGain(deck, Math.pow(10.0, v / 20.0).toFloat())
+        settings.putInt(Settings.inputGainDb(deck), v)
     }
 
     private val stateBuf = DoubleArray(NativeEngine.ST_SIZE)
@@ -547,7 +548,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             deckInputSwap = deckInputSwap.mapIndexed { i, v -> if (i == d) swap else v }
         }
         for (d in inputGainDb.indices) {
-            val db = settings.getInt(Settings.inputGainDb(d), 0)
+            val db = settings.getInt(Settings.inputGainDb(d), 0).coerceIn(-24, 30)
             inputGainDb[d] = db
             NativeEngine.nativeSetInputGain(d, Math.pow(10.0, db / 20.0).toFloat())
         }
