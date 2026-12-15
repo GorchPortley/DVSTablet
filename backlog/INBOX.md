@@ -88,3 +88,4 @@ analysis FFT for hour-long mixes; PVBR index in the rekordbox export; caiaq.h co
 - [from T-076] app/src/main/res/drawable/ic_launcher_*.xml still use the old blue-black #0B0D10 (outside T-076's files)
 - [from T-079] app/src/main/java/com/turntablet/dvs/ui/RecordBar.kt: `RecordingSection()` is no longer called (Settings -> Recording rebuilt in ui/settings/SettingsPages.kt); delete it once T-078 lands.
 - [2026-12-14, T-080 follow-up] Background heap still grows ~5 MB/min after the poll-loop fix (11 -> 90 MB in 5 min backgrounded); ~1.5 h to OOM. Needs a heap dump (debuggable build) to find the remaining retainer. Until then: do not leave the app backgrounded for hours.
+- [from T-082] app/src/main/java/com/turntablet/dvs/ui/library/TrackList.kt:307 CUES cell shows only hot cues; TrackEntry.memoryCount is now filled by browse/history - show it as a second number (e.g. "8+2") or tooltip (T-082 step 5; file was outside T-082's list).

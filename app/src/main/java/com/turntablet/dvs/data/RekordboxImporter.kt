@@ -38,6 +38,8 @@ object RekordboxImporter {
         val cueWrites: List<CueWrite>,
         val rating: Int = 0,
         val commentTags: String = "",
+        /** Memory cues and saved loops (T-082), merged into what the track has. */
+        val memory: List<MemoryPoint> = emptyList(),
     )
 
     /** The `#words` in a rekordbox comment, normalised; other text is ignored. */
@@ -302,6 +304,8 @@ object RekordboxImporter {
                     if (rowId <= 0) continue
                     idMap[p.rekordboxId] = rowId
                     for (w in p.cueWrites) library.setCue(rowId, w.slot, w.time, w.label)
+                    // Never overwrites: points already on the track (by time) are kept.
+                    library.mergeMemoryPoints(rowId, p.memory)
                     // Fill only what the user has not set: energy when unrated,
                     // tags unioned with what is there.
                     if (p.rating > 0 && (before?.energy ?: 0) == 0) library.setEnergy(rowId, p.rating)
@@ -341,27 +345,23 @@ object RekordboxImporter {
                         null
                     }
                 }
-                // The .EXT holds the nexus-2 cue list with colours and
-                // comments, but is large - mostly waveform data we do not
-                // want. Only pay for it when the .DAT had no cues to give,
-                // and then stream just the cue sections out of it.
-                val extCues = if (dat == null || dat.cues.isEmpty()) {
-                    val extPath = t.analyzePath.replace(Regex("\\.DAT$", RegexOption.IGNORE_CASE), ".EXT")
-                    when (val r = readExtCues(extPath)) {
-                        is Read.Ok -> r.value
-                        Read.NotFound -> null
-                        is Read.IoError -> {
-                            noteUnreadable(extPath, r)
-                            null
-                        }
+                // The .EXT holds the nexus-2 cue lists with colours and
+                // comments (and memory loops, T-082), but is large - mostly
+                // waveform data we do not want - so stream just the cue
+                // sections out of it.
+                val extPath = t.analyzePath.replace(Regex("\\.DAT$", RegexOption.IGNORE_CASE), ".EXT")
+                val extCues = when (val r = readExtCues(extPath)) {
+                    is Read.Ok -> r.value
+                    Read.NotFound -> null
+                    is Read.IoError -> {
+                        noteUnreadable(extPath, r)
+                        null
                     }
-                } else {
-                    null
                 }
                 analysis = when {
                     dat == null -> extCues?.let { RekordboxAnlz.Analysis(emptyList(), it) }
                     extCues == null -> dat
-                    else -> RekordboxAnlz.Analysis(beats = dat.beats, cues = dat.cues + extCues)
+                    else -> RekordboxAnlz.Analysis(beats = dat.beats, cues = RekordboxAnlz.mergeCues(dat.cues, extCues))
                 }
             }
 
@@ -393,24 +393,17 @@ object RekordboxImporter {
 
             val cues = analysis?.cues.orEmpty()
             val cueWrites = ArrayList<CueWrite>()
-            if (cues.isNotEmpty()) {
-                // Eight slots. Hot cues keep their own letter; memory cues
-                // fill whatever is left, in time order.
-                val used = HashSet<Int>()
-                for (c in cues.filter { it.hotCue in 1..8 }) {
-                    cueWrites.add(CueWrite(c.hotCue - 1, c.time, c.comment))
-                    used.add(c.hotCue - 1)
-                }
-                var next = 0
-                for (c in cues.filter { it.hotCue == 0 }) {
-                    while (next in used) next++
-                    if (next > 7) break
-                    cueWrites.add(CueWrite(next, c.time, c.comment))
-                    used.add(next)
-                }
+            // Hot cues keep their own letter in the eight slots; memory cues
+            // and loops have their own list now (T-082) instead of filling
+            // the free slots.
+            for (c in cues.filter { it.hotCue in 1..8 }) cueWrites.add(CueWrite(c.hotCue - 1, c.time, c.comment))
+            val memory = cues.filter { it.hotCue == 0 }.map {
+                MemoryPoint(time = it.time, loopEnd = it.loopEnd, label = it.comment, colour = it.colourId.coerceIn(0, 8))
             }
 
-            pending.add(Prepared(t.id, entry, haveGrid, cues.isNotEmpty(), cueWrites, t.rating, hashTags(t.comment)))
+            pending.add(
+                Prepared(t.id, entry, haveGrid, cues.isNotEmpty(), cueWrites, t.rating, hashTags(t.comment), memory),
+            )
             if (pending.size >= CHUNK) flush()
         }
         flush()

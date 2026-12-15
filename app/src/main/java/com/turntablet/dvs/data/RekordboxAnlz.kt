@@ -35,6 +35,8 @@ object RekordboxAnlz {
         /** End of the loop in seconds, or null if this is a plain cue. */
         val loopEnd: Double?,
         val comment: String,
+        /** Memory cue / loop colour id (PCP2 only), 0 for none (T-082). */
+        val colourId: Int = 0,
     )
 
     data class Analysis(
@@ -214,6 +216,7 @@ object RekordboxAnlz {
             val type = u1(b, p + 16)
             val time = u4(b, p + 20) / 1000.0
             val loopTime = u4(b, p + 24)
+            val colourId = u1(b, p + 28)
             var comment = ""
             if (lenEntry > 43) {
                 // Counting from the entry start: magic at 0,
@@ -236,6 +239,8 @@ object RekordboxAnlz {
                     time = time,
                     loopEnd = if (type == 2 && loopTime > 0) loopTime / 1000.0 else null,
                     comment = comment,
+                    // Hot cues carry their colour elsewhere; this byte is the memory colour.
+                    colourId = if (hotCue == 0) colourId else 0,
                 ),
             )
             p += lenEntry
@@ -246,7 +251,9 @@ object RekordboxAnlz {
     /**
      * The same hot cue can appear in both the plain and extended lists. Keep
      * the richer one - the extended entries are appended later and carry the
-     * comment - and keep memory cues (hot cue 0) in time order.
+     * comment - and keep memory cues (hot cue 0) in time order. A memory cue
+     * or loop listed in both PCOB and PCO2 keeps the PCO2 copy, which has the
+     * colour and comment (T-082).
      */
     private fun dedupe(cues: List<Cue>): List<Cue> {
         val byHot = LinkedHashMap<Int, Cue>()
@@ -257,10 +264,19 @@ object RekordboxAnlz {
                 if (prev == null || (prev.comment.isEmpty() && c.comment.isNotEmpty())) {
                     byHot[c.hotCue] = c
                 }
-            } else if (memory.none { kotlin.math.abs(it.time - c.time) < 0.002 }) {
-                memory.add(c)
+            } else {
+                val i = memory.indexOfFirst {
+                    kotlin.math.abs(it.time - c.time) < 0.002 && (it.loopEnd == null) == (c.loopEnd == null)
+                }
+                // The first copy's time is kept; the richer copy's colour and comment win.
+                if (i < 0) memory.add(c) else if (richness(c) > richness(memory[i])) memory[i] = c.copy(time = memory[i].time)
             }
         }
         return byHot.values.sortedBy { it.hotCue } + memory.sortedBy { it.time }
     }
+
+    private fun richness(c: Cue) = (if (c.comment.isNotEmpty()) 1 else 0) + (if (c.colourId != 0) 1 else 0)
+
+    /** The cues of a `.DAT` and its `.EXT` as one list, duplicates resolved as in [parse]. */
+    fun mergeCues(a: List<Cue>, b: List<Cue>): List<Cue> = dedupe(a + b)
 }

@@ -167,7 +167,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 87 | [T-079](tickets/T-079-settings-overhaul.md) | Settings overhaul | P1 | M | opus | tab | T-076 | NEEDS-HW-TEST |
 | 88 | [T-080](tickets/T-080-out-of-memory-crash.md) | App crashes with OutOfMemoryError after running a while | P0 | M | opus | tab | — | NEEDS-HW-TEST |
 | 89 | [T-081](tickets/T-081-device-library-plus.md) | Device Library Plus (exportLibrary.db): export and import | P2 | L | opus | yes | — | TODO |
-| 90 | [T-082](tickets/T-082-memory-cues-and-saved-loops.md) | Memory cues and saved loops (import, show, jump, export) | P2 | M | opus | yes | T-083 | TODO |
+| 90 | [T-082](tickets/T-082-memory-cues-and-saved-loops.md) | Memory cues and saved loops (import, show, jump, export) | P2 | M | opus | yes | T-083 | NEEDS-HW-TEST |
 | 91 | [T-083](tickets/T-083-stacked-mix-layout.md) | Stacked mix layout with tabbed deck controls (DVS modes) | P1 | M | opus | tab | T-078 | NEEDS-HW-TEST |
 | 92 | [T-084](tickets/T-084-mix-view-finish.md) | Mix view finish: tab spacing, eject, record clip | P1 | S | sonnet | tab | T-083 | NEEDS-HW-TEST |
 | 93 | [T-085](tickets/T-085-background-memory-leak.md) | Remaining background memory leak (heap dump) | P0 | M | opus | tab | T-080 | TODO |

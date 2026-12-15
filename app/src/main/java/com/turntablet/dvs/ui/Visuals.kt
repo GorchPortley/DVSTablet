@@ -220,6 +220,31 @@ fun ScrollingWaveform(
             }
         }
 
+        // T-082 memory points: saved loops as a shaded band, every point as a
+        // thin line with a small tick at the bottom (hot cue flags are at the top).
+        for (m in deck.memory) {
+            val x = timeToX(m.time, pos, secondsVisible, w)
+            val c = memoryColor(m.colour)
+            if (m.isLoop) {
+                val x1 = timeToX(m.loopEnd!!, pos, secondsVisible, w)
+                if (x1 > 0 && x < w) {
+                    drawRect(
+                        color = c.copy(alpha = 0.12f),
+                        topLeft = Offset(max(0f, x), 0f),
+                        size = androidx.compose.ui.geometry.Size((min(w, x1) - max(0f, x)).coerceAtLeast(0f), h),
+                    )
+                    if (x1 <= w) drawLine(c.copy(alpha = 0.7f), Offset(x1, 0f), Offset(x1, h), strokeWidth = 1f)
+                }
+            }
+            if (x >= -8 && x <= w + 8) {
+                drawLine(c.copy(alpha = 0.85f), Offset(x, 0f), Offset(x, h), strokeWidth = 1f)
+                drawPath(
+                    Path().apply { moveTo(x - 6f, h); lineTo(x + 6f, h); lineTo(x, h - 9f); close() },
+                    color = c,
+                )
+            }
+        }
+
         // Cue markers. The lambda parameter must not be called `pos`: that
         // shadowed the playhead and drew every cue at the centre (T-063).
         deck.cues.forEachIndexed { i, cueT ->
@@ -272,6 +297,9 @@ fun ScrollingWaveform(
 
 /** One colour per hot cue slot (1-8), Serato-like, shared by the waveforms; themed (T-076). */
 fun cueColor(index: Int): Color = Palette.CueColors.let { it[index.mod(it.size)] }
+
+/** A memory point's colour (T-082): its rekordbox colour id 1-8, else the plain text colour (white on dark). */
+fun memoryColor(colourId: Int): Color = Palette.CrateColors.getOrNull(colourId - 1) ?: Palette.Text
 
 /** Allocated once: the waveform draws cue numbers every frame. Colour set per draw (OnAccent). */
 private val cueLabelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -392,6 +420,19 @@ private fun overviewCache(
             val deck = deckState.value
             if (deck.duration > 0) {
                 val px = (deck.position / deck.duration).coerceIn(0.0, 1.0).toFloat() * w
+
+                // T-082 memory points: loops shaded, each point a thin line
+                // with a tick at the bottom (hot cue ticks are at the top).
+                for (m in deck.memory) {
+                    val mc = memoryColor(m.colour)
+                    val mx = (m.time / deck.duration).coerceIn(0.0, 1.0).toFloat() * w
+                    if (m.isLoop) {
+                        val mx1 = (m.loopEnd!! / deck.duration).coerceIn(0.0, 1.0).toFloat() * w
+                        drawRect(mc.copy(alpha = 0.2f), topLeft = Offset(mx, 0f), size = Size((mx1 - mx).coerceAtLeast(1f), h))
+                    }
+                    drawLine(mc.copy(alpha = 0.85f), Offset(mx, 0f), Offset(mx, h), strokeWidth = 1f)
+                    drawRect(mc, topLeft = Offset(mx - 3f, h - 5f), size = Size(6f, 5f))
+                }
 
                 // Hot cue ticks over the whole track, in each cue's colour.
                 deck.cues.forEachIndexed { i, cueT ->

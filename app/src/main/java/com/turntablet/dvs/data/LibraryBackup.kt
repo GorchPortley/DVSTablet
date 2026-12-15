@@ -62,12 +62,15 @@ object LibraryBackup {
         val userCrates = library.crates().filter { it.kind == Crate.KIND_USER }
         val members = userCrates.map { c -> c to library.crateTracks(c.id) }
         val cues = library.allCues()
+        val memory = library.allMemoryPoints()
         val wanted = LinkedHashMap<Long, TrackEntry>()
         for ((_, ts) in members) for (t in ts) wanted.putIfAbsent(t.id, t)
         val history = library.allHistory()
         val played = history.map { it.first }.toHashSet()
         for (t in library.allTracks()) {
-            if (t.key in kept || t.tags.isNotEmpty() || t.energy != 0 || cues.containsKey(t.id) || t.id in played) wanted.putIfAbsent(t.id, t)
+            if (t.key in kept || t.tags.isNotEmpty() || t.energy != 0 || cues.containsKey(t.id) ||
+                memory.containsKey(t.id) || t.id in played
+            ) wanted.putIfAbsent(t.id, t)
         }
         val index = HashMap<Long, Int>()
         val tracks = JSONArray()
@@ -84,6 +87,18 @@ object LibraryBackup {
                 cs.put(JSONObject().put("index", c.index).put("position", c.position).put("label", c.label))
             }
             o.put("cues", cs)
+            // Memory cues and saved loops (T-082). Only written when there are
+            // some, so a library without any backs up byte-for-byte as before.
+            val mem = memory[id].orEmpty()
+            if (mem.isNotEmpty()) {
+                val ms = JSONArray()
+                for (m in mem) {
+                    val mo = JSONObject().put("position", m.time).put("label", m.label).put("colour", m.colour)
+                    if (m.isLoop) mo.put("loopEnd", m.loopEnd)
+                    ms.put(mo)
+                }
+                o.put("memory", ms)
+            }
             tracks.put(o)
         }
         val crates = JSONArray()
@@ -221,6 +236,26 @@ object LibraryBackup {
                 val old = have[idx]
                 if (old == null || old.position != pos || old.label != label) library.setCue(t.id, idx, pos, label)
             }
+        }
+        // Memory points (T-082): added when missing, existing ones never changed.
+        val mem = f.optJSONArray("memory")
+        if (mem != null) {
+            val points = ArrayList<MemoryPoint>()
+            for (k in 0 until mem.length()) {
+                val m = mem.optJSONObject(k) ?: continue
+                val pos = m.optDouble("position", -1.0)
+                if (pos.isNaN() || pos < 0) continue
+                val end = if (m.has("loopEnd")) m.optDouble("loopEnd", -1.0) else -1.0
+                points.add(
+                    MemoryPoint(
+                        time = pos,
+                        loopEnd = if (end > pos) end else null,
+                        label = m.optString("label"),
+                        colour = m.optInt("colour", 0).coerceIn(0, 8),
+                    ),
+                )
+            }
+            library.mergeMemoryPoints(t.id, points)
         }
     }
 }

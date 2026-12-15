@@ -34,7 +34,15 @@ object RekordboxExport {
         val waveform: () -> Waveform? = { null },
         /** rekordbox colour id 0-8: the colour of the first coloured crate holding the track. */
         val color: Int = 0,
+        /** Memory cues and saved loops (T-082), written to the memory lists. */
+        val memory: List<MemoryPoint> = emptyList(),
     )
+
+    /** Our memory points as the ANLZ writer's memory entries; loop lengths in beats from [bpm]. */
+    fun memoryCues(memory: List<MemoryPoint>, bpm: Double): List<RekordboxAnlzWriter.Cue> = memory.map { m ->
+        val (num, den) = if (m.isLoop) RekordboxAnlzWriter.loopBeats(m.loopEnd!! - m.time, bpm) else (0 to 0)
+        RekordboxAnlzWriter.Cue(0, m.time, m.label, if (m.isLoop) m.loopEnd else null, m.colour, num, den)
+    }
 
     data class Result(
         val tracks: Int = 0,
@@ -388,11 +396,12 @@ object RekordboxExport {
                 val anlz = analyzePath(path, takenAnlz)
                 val cues = item.cues.filter { it.index in 0..7 }
                     .map { RekordboxAnlzWriter.Cue(it.index + 1, it.position, it.label) }
+                val memory = memoryCues(item.memory, t.bpm)
                 val wave = item.waveform()
-                stick.writeBytes(anlz, RekordboxAnlzWriter.writeDat(path, beats, cues, wave, duration))
+                stick.writeBytes(anlz, RekordboxAnlzWriter.writeDat(path, beats, cues, wave, duration, memory))
                 stick.writeBytes(
                     anlz.removeSuffix(".DAT") + ".EXT",
-                    RekordboxAnlzWriter.writeExt(path, cues, wave, duration),
+                    RekordboxAnlzWriter.writeExt(path, cues, wave, duration, memory),
                 )
                 // rekordbox 6 shows nothing for a track without its .2EX.
                 stick.writeBytes(

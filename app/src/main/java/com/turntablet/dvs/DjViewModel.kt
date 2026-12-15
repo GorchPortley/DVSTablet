@@ -24,6 +24,7 @@ import com.turntablet.dvs.data.Group
 import com.turntablet.dvs.data.CamelotKey
 import com.turntablet.dvs.data.Keys
 import com.turntablet.dvs.data.Library
+import com.turntablet.dvs.data.MemoryPoint
 import com.turntablet.dvs.data.PlexApi
 import com.turntablet.dvs.data.PlexPrefs
 import com.turntablet.dvs.data.PlexServer
@@ -79,6 +80,8 @@ data class DeckUi(
     val slip: Boolean = false,
     /** T-073: where the track would be under an active slip event; -1 with none. */
     val slipPosition: Double = -1.0,
+    /** T-082: the track's memory cues and saved loops, in time order. */
+    val memory: List<MemoryPoint> = emptyList(),
 )
 
 data class AudioStatus(
@@ -1732,15 +1735,17 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 for (c in saved) NativeEngine.nativeSetCue(deckIndex, c.index, c.position)
                 val cueList = MutableList(8) { -1.0 }
                 for (c in saved) if (c.index in 0..7) cueList[c.index] = c.position
+                val memory = library.memoryPoints(entry.id)
                 val wf = Waveform.load(cache.waveformFile(entry.key))
 
                 withContext(Dispatchers.Main) {
                     updateDeck(deckIndex) {
                         it.copy(
                             track = entry, loading = false, loadProgress = 1f,
-                            waveform = wf, cues = cueList,
+                            waveform = wf, cues = cueList, memory = memory,
                         )
                     }
+                    memorySelected = memorySelected.toMutableList().also { it[deckIndex] = -1 }
                     if (doubleFrom >= 0) copyDeckState(doubleFrom, deckIndex)
                 }
             } else {
@@ -1876,6 +1881,147 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 library.clearCue(track.id, index)
                 refreshCueCount(track.id)
             }
+        }
+    }
+
+    // ---- memory cues and saved loops (T-082) ----------------------------
+
+    /** Per deck, the memory point last called or picked (index into DeckUi.memory); -1 none. */
+    var memorySelected by mutableStateOf(List(NUM_DECKS) { -1 })
+        private set
+
+    /**
+     * Engine cue slot a memory point is held in while SLIP holds it (T-073),
+     * per deck; -1 none. Only a free hot cue slot is ever borrowed.
+     */
+    private val memoryHoldSlot = IntArray(NUM_DECKS) { -1 }
+
+    fun pickMemory(deckIndex: Int, i: Int) {
+        if (i !in decks[deckIndex].memory.indices) return
+        memorySelected = memorySelected.toMutableList().also { it[deckIndex] = i }
+    }
+
+    /**
+     * Jumps to [pos] through the engine's hot cue path, so Q (T-072) makes it
+     * wait for the beat exactly like a hot cue. No new JNI: the position goes
+     * into a hot cue slot (a free one if there is one) for the duration of
+     * the call; the engine copies it, and the slot is put back at once.
+     */
+    private fun memoryJump(deckIndex: Int, pos: Double) {
+        if (!quantize) {
+            NativeEngine.nativeCueTo(deckIndex, pos)
+            return
+        }
+        val free = decks[deckIndex].cues.indexOfFirst { it < 0 }
+        val slot = if (free in 0..7) free else 7
+        val old = NativeEngine.nativeGetCue(deckIndex, slot)
+        NativeEngine.nativeSetCue(deckIndex, slot, pos)
+        NativeEngine.nativeJumpToCue(deckIndex, slot)
+        if (old >= 0) NativeEngine.nativeSetCue(deckIndex, slot, old) else NativeEngine.nativeClearCue(deckIndex, slot)
+    }
+
+    /**
+     * Calls memory point [i] (rekordbox CUE/LOOP CALL): a cue is jumped to; a
+     * saved loop is armed, enabled and jumped into at its start.
+     */
+    fun callMemory(deckIndex: Int, i: Int) {
+        val d = decks[deckIndex]
+        val p = d.memory.getOrNull(i) ?: return
+        memorySelected = memorySelected.toMutableList().also { it[deckIndex] = i }
+        if (p.isLoop) NativeEngine.nativeSetLoop(deckIndex, p.time, p.loopEnd!!)
+        memoryJump(deckIndex, p.time)
+    }
+
+    /**
+     * With SLIP on (DeckUi.slip), a memory cue press is held like a hot cue:
+     * down jumps, up returns the track. Borrows a free hot cue slot for the
+     * hold; with all eight in use it falls back to an ordinary call.
+     */
+    fun holdMemory(deckIndex: Int, i: Int) {
+        val d = decks[deckIndex]
+        val p = d.memory.getOrNull(i) ?: return
+        val slot = d.cues.indexOfFirst { it < 0 }
+        if (p.isLoop || slot !in 0..7) { callMemory(deckIndex, i); return }
+        memorySelected = memorySelected.toMutableList().also { it[deckIndex] = i }
+        memoryHoldSlot[deckIndex] = slot
+        NativeEngine.nativeSetCue(deckIndex, slot, p.time)
+        NativeEngine.nativeHoldCue(deckIndex, slot)
+    }
+
+    fun releaseMemory(deckIndex: Int) {
+        val slot = memoryHoldSlot[deckIndex]
+        if (slot < 0) return
+        memoryHoldSlot[deckIndex] = -1
+        NativeEngine.nativeReleaseCue(deckIndex, slot)
+        // Only clear the slot if no hot cue was set into it meanwhile.
+        if (decks[deckIndex].cues.getOrElse(slot) { -1.0 } < 0) NativeEngine.nativeClearCue(deckIndex, slot)
+    }
+
+    /**
+     * Previous / next memory point ([dir] -1 / +1), rekordbox CALL style:
+     * steps from the one last called, or from the playhead if none, and calls it.
+     */
+    fun stepMemory(deckIndex: Int, dir: Int) {
+        val d = decks[deckIndex]
+        if (d.memory.isEmpty()) return
+        val sel = memorySelected.getOrElse(deckIndex) { -1 }
+        val i = if (sel in d.memory.indices) {
+            (sel + dir).coerceIn(0, d.memory.size - 1)
+        } else if (dir > 0) {
+            d.memory.indexOfFirst { it.time > d.position + 0.05 }.let { if (it < 0) d.memory.size - 1 else it }
+        } else {
+            d.memory.indexOfLast { it.time < d.position - 0.05 }.coerceAtLeast(0)
+        }
+        callMemory(deckIndex, i)
+    }
+
+    /**
+     * Saves a memory point at the playhead (snapped with Q, T-072), or the
+     * active loop as a saved loop. A duplicate of an existing point is ignored.
+     */
+    fun addMemory(deckIndex: Int) {
+        val d = decks[deckIndex]
+        val track = d.track ?: return
+        val p = if (d.loopEnabled && d.loopOut > d.loopIn) {
+            MemoryPoint(time = d.loopIn, loopEnd = d.loopOut)
+        } else {
+            MemoryPoint(time = quantized(d, d.position).coerceAtLeast(0.0))
+        }
+        if (d.memory.any { it.sameAs(p) }) return
+        viewModelScope.launch(dbWriter) {
+            library.addMemoryPoint(track.id, p)
+            reloadMemory(deckIndex, track.id, p.time)
+        }
+    }
+
+    /** Deletes the memory point last called or picked. */
+    fun deleteMemory(deckIndex: Int) {
+        val d = decks[deckIndex]
+        val track = d.track ?: return
+        val p = d.memory.getOrNull(memorySelected.getOrElse(deckIndex) { -1 }) ?: return
+        viewModelScope.launch(dbWriter) {
+            library.deleteMemoryPoint(p.id)
+            reloadMemory(deckIndex, track.id, -1.0)
+        }
+    }
+
+    /** Re-reads a deck's memory points after an edit (runs on dbWriter); selects the one at [select]. */
+    private suspend fun reloadMemory(deckIndex: Int, trackId: Long, select: Double) {
+        val list = library.memoryPoints(trackId)
+        val n = list.size
+        withContext(Dispatchers.Main) {
+            // Every deck holding the track (an instant double shares it).
+            for (k in decks.indices) {
+                if (decks[k].track?.id != trackId) continue
+                updateDeck(k) { it.copy(memory = list) }
+                if (k == deckIndex) {
+                    val sel = if (select >= 0) list.indexOfFirst { abs(it.time - select) < 0.002 } else -1
+                    memorySelected = memorySelected.toMutableList().also { it[deckIndex] = sel }
+                } else {
+                    memorySelected = memorySelected.toMutableList().also { it[k] = -1 }
+                }
+            }
+            tracks = tracks.map { if (it.id == trackId && it.memoryCount != n) it.copy(memoryCount = n) else it }
         }
     }
 
@@ -2693,6 +2839,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 // loaded only when its track is written.
                 fun item(t: TrackEntry, source: Uri) = com.turntablet.dvs.data.RekordboxExport.Item(
                     t, source, library.cues(t.id), { Waveform.load(cache.waveformFile(t.key)) }, colourOf[t.id] ?: 0,
+                    library.memoryPoints(t.id),
                 )
                 for ((i, t) in tracks.withIndex()) {
                     if (!isActive) break

@@ -56,6 +56,9 @@ import com.turntablet.dvs.DeckUi
 import com.turntablet.dvs.DjViewModel
 import com.turntablet.dvs.NativeEngine
 import com.turntablet.dvs.data.Keys
+import com.turntablet.dvs.data.MemoryPoint
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import com.turntablet.dvs.data.TrackEntry
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -236,10 +239,11 @@ private data class DeckSlow(
     val playing: Boolean,
     val internalPitch: Double,
     val slip: Boolean,
+    val memory: List<MemoryPoint>,
 )
 
 private fun DeckUi.slow() = DeckSlow(
-    track, mode, loaded, bpm, cues, loopEnabled, loopOut - loopIn, playing, internalPitch, slip,
+    track, mode, loaded, bpm, cues, loopEnabled, loopOut - loopIn, playing, internalPitch, slip, memory,
 )
 
 /**
@@ -506,7 +510,8 @@ enum class DeckTab(val label: String) {
     CUES("CUES"),
     LOOP("LOOP"),
     TEMPO("TEMPO"),
-    GRID("GRID");
+    GRID("GRID"),
+    MEMORY("MEMORY");
 
     companion object {
         fun of(ordinal: Int): DeckTab = entries.getOrElse(ordinal) { CUES }
@@ -699,6 +704,50 @@ private fun StackedDeckControls(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(3f),
                     )
+                }
+                DeckTab.MEMORY -> {
+                    // ---- T-082 memory cues and saved loops: a scrolling strip of
+                    // points between rekordbox-style CALL buttons, then ADD / DEL ----
+                    val selected = vm.memorySelected.getOrElse(index) { -1 }
+                    SubLabel("MEMORY", if (s.memory.isEmpty()) "none" else s.memory.size.toString())
+                    Pill("< CALL", false, accent, Modifier.width(80.dp).then(tall), enabled = s.memory.isNotEmpty()) {
+                        vm.stepMemory(index, -1)
+                    }
+                    Row(
+                        Modifier.weight(1f).fillMaxHeight().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (s.memory.isEmpty()) {
+                            Text(
+                                if (s.loaded) "No memory cues. ADD saves the playhead, or the active loop."
+                                else "Load a track",
+                                color = Palette.TextDim,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                        s.memory.forEachIndexed { i, p ->
+                            MemoryChip(
+                                i, p, i == selected, accent, s.slip && !p.isLoop,
+                                onCall = { vm.callMemory(index, it) },
+                                onPick = { vm.pickMemory(index, it) },
+                                onHold = { vm.holdMemory(index, it) },
+                                onRelease = { vm.releaseMemory(index) },
+                            )
+                        }
+                    }
+                    Pill("CALL >", false, accent, Modifier.width(80.dp).then(tall), enabled = s.memory.isNotEmpty()) {
+                        vm.stepMemory(index, 1)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Pill("ADD", false, accent, Modifier.width(72.dp).then(tall), enabled = s.loaded) {
+                        vm.addMemory(index)
+                    }
+                    Pill("DEL", false, accent, Modifier.width(72.dp).then(tall), enabled = selected in s.memory.indices) {
+                        vm.deleteMemory(index)
+                    }
                 }
             }
         }
@@ -1200,6 +1249,62 @@ private fun CueButton(
                     softWrap = false,
                 )
             }
+        }
+    }
+}
+
+/**
+ * One memory point in the MEMORY tab (T-082), in its waveform colour. Tap
+ * calls it, long press only picks it (for DEL). With [slipHold] (SLIP on, a
+ * cue) the press is held like a hot cue: down jumps, up returns the track.
+ */
+@Composable
+private fun MemoryChip(
+    i: Int,
+    p: MemoryPoint,
+    selected: Boolean,
+    accent: Color,
+    slipHold: Boolean,
+    onCall: (Int) -> Unit,
+    onPick: (Int) -> Unit,
+    onHold: (Int) -> Unit,
+    onRelease: (Int) -> Unit,
+) {
+    val color = memoryColor(p.colour)
+    val call by rememberUpdatedState(onCall)
+    val pick by rememberUpdatedState(onPick)
+    val hold by rememberUpdatedState(onHold)
+    val release by rememberUpdatedState(onRelease)
+    Box(
+        modifier = Modifier
+            .width(96.dp)
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) accent.copy(alpha = 0.22f) else Palette.PanelHigh)
+            .border(if (selected) 2.dp else 1.dp, if (selected) accent else color.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+            .pointerInputCue(i, { call(it) }, { pick(it) }, slipHold, { hold(it) }, { release(it) }),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(
+                p.label.ifEmpty { if (p.isLoop) "LOOP" else "CUE" },
+                color = color,
+                fontSize = 12.sp,
+                lineHeight = 14.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                if (p.isLoop) formatTime(p.time) + "-" + formatTime(p.loopEnd!!) else formatTime(p.time),
+                color = Palette.TextDim,
+                fontSize = 10.sp,
+                lineHeight = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                softWrap = false,
+            )
         }
     }
 }

@@ -77,10 +77,36 @@ object RekordboxAnlzWriter {
 
     // ---- cues -----------------------------------------------------------------
 
-    /** A hot cue: [hotCue] 1..8 for A..H, [time] in seconds. */
-    data class Cue(val hotCue: Int, val time: Double, val comment: String = "")
+    /**
+     * A hot cue ([hotCue] 1..8 for A..H) or, with [hotCue] 0, a memory cue
+     * or saved loop (T-082). [time] and [loopEnd] in seconds; [colourId] is
+     * the memory colour (0 none); [loopNum]/[loopDen] the loop's length in
+     * beats as a fraction, 0/0 when it is not a whole beat count.
+     */
+    data class Cue(
+        val hotCue: Int,
+        val time: Double,
+        val comment: String = "",
+        val loopEnd: Double? = null,
+        val colourId: Int = 0,
+        val loopNum: Int = 0,
+        val loopDen: Int = 0,
+    )
 
     private fun ms(seconds: Double) = Math.round(seconds * 1000).toInt().coerceAtLeast(0)
+
+    /**
+     * A loop's length in beats as rekordbox's numerator/denominator: whole
+     * beats as n/1, 1/2, 1/4 ... as 1/n; anything else 0/0.
+     */
+    fun loopBeats(seconds: Double, bpm: Double): Pair<Int, Int> {
+        if (bpm <= 0 || seconds <= 0) return 0 to 0
+        val beats = seconds * bpm / 60.0
+        val whole = Math.round(beats)
+        if (whole >= 1 && Math.abs(beats - whole) < 0.02) return whole.toInt() to 1
+        for (den in listOf(2, 4, 8, 16, 32)) if (Math.abs(beats * den - 1.0) < 0.02) return 1 to den
+        return 0 to 0
+    }
 
     /**
      * PCOB, the original cue list: [hot] true for the hot cue list (type 1),
@@ -93,7 +119,9 @@ object RekordboxAnlzWriter {
         o.u2(0)
         o.u2(cues.size)
         // rekordbox writes 0xffffffff here for hot cue lists and empty lists.
-        o.u4(if (hot || cues.isEmpty()) -1 else cues.size)
+        // For a memory list it counts the memory cues: Adrian's sample with a
+        // cue and a loop had 1 here (T-082), so loops are left out.
+        o.u4(if (hot || cues.isEmpty()) -1 else cues.count { it.loopEnd == null })
         for ((i, c) in cues.withIndex()) {
             o.tag("PCPT"); o.u4(0x1c); o.u4(0x38)
             o.u4(if (hot) c.hotCue else 0)
@@ -107,10 +135,11 @@ object RekordboxAnlzWriter {
                 o.u2(if (i == 0) 0xffff else i - 1)
                 o.u2(if (i == cues.size - 1) 0xffff else i + 1)
             }
-            o.u1(1)                                   // a point, not a loop
+            val loop = c.loopEnd != null && c.loopEnd > c.time
+            o.u1(if (loop) 2 else 1)                  // 1 a point, 2 a loop
             o.u1(0); o.u2(0x03e8)
             o.u4(ms(c.time))
-            o.u4(-1)                                  // no loop end
+            o.u4(if (loop) ms(c.loopEnd!!) else -1)   // loop end, or none
             repeat(16) { o.u1(0) }
         }
         return o.bytes.toByteArray()
@@ -123,13 +152,14 @@ object RekordboxAnlzWriter {
             val e = Out()
             val len = 0x2c + comment.size + 4 + 0x28
             e.tag("PCP2"); e.u4(0x10); e.u4(len)
+            val loop = c.loopEnd != null && c.loopEnd > c.time
             e.u4(if (hot) c.hotCue else 0)
-            e.u1(1); e.u1(0); e.u2(0x03e8)
+            e.u1(if (loop) 2 else 1); e.u1(0); e.u2(0x03e8)
             e.u4(ms(c.time))
-            e.u4(-1)
-            e.u1(0)                                   // memory/loop colour: none
+            e.u4(if (loop) ms(c.loopEnd!!) else -1)
+            e.u1(if (hot) 0 else c.colourId)          // memory/loop colour id, 0 none
             e.u1(1); repeat(6) { e.u1(0) }
-            e.u2(0); e.u2(0)                          // loop numerator, denominator
+            e.u2(if (loop) c.loopNum else 0); e.u2(if (loop) c.loopDen else 0)  // loop length in beats
             e.u4(comment.size)
             e.raw(comment)
             repeat(4) { e.u1(0) }                     // hot cue colour: default
@@ -277,6 +307,8 @@ object RekordboxAnlzWriter {
         cues: List<Cue> = emptyList(),
         waveform: Waveform? = null,
         duration: Double = 0.0,
+        /** Memory cues and saved loops (hot cue 0), T-082. */
+        memory: List<Cue> = emptyList(),
     ): ByteArray {
         val s = arrayListOf(ppth(audioPath), pvbr(), pqtz(beats))
         val d = waveDuration(waveform, duration)
@@ -287,9 +319,12 @@ object RekordboxAnlzWriter {
         // rekordbox keeps only hot cues A-C in the .DAT (the nexus-1 limit),
         // highest first; D-H go into a second PCOB in the .EXT.
         s.add(pcob(true, cues.filter { it.hotCue in 1..3 }.sortedByDescending { it.hotCue }))
-        s.add(pcob(false, emptyList()))
+        // The memory list, in time order, linked by its order words (T-082).
+        s.add(pcob(false, memoryList(memory)))
         return file(s)
     }
+
+    private fun memoryList(memory: List<Cue>) = memory.map { it.copy(hotCue = 0) }.sortedBy { it.time }
 
     /** `ANLZ0000.EXT`: path, detail waveforms and the nexus-2 cue lists. */
     fun writeExt(
@@ -297,6 +332,8 @@ object RekordboxAnlzWriter {
         cues: List<Cue> = emptyList(),
         waveform: Waveform? = null,
         duration: Double = 0.0,
+        /** Memory cues and saved loops (hot cue 0), T-082. */
+        memory: List<Cue> = emptyList(),
     ): ByteArray {
         // Tag order as rekordbox 6 writes it: PWV3, PCOB x2, PCO2 x2, then PWV5.
         // rekordbox reads hot cues D-H from this PCOB; without it a stick
@@ -308,7 +345,8 @@ object RekordboxAnlzWriter {
         s.add(pcob(true, cues.filter { it.hotCue in 4..8 }.sortedByDescending { it.hotCue }))
         s.add(pcob(false, emptyList()))
         s.add(pco2(true, cues.sortedByDescending { it.hotCue }))
-        s.add(pco2(false, emptyList()))
+        // Memory cues and loops with colour and comment; the .DAT's PCOB has them too.
+        s.add(pco2(false, memoryList(memory)))
         if (hasWave) s.add(pwv5(waveform!!, d))
         return file(s)
     }

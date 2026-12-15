@@ -33,6 +33,8 @@ data class TrackEntry(
     val energy: Int = 0,
     /** Hot cues set on this track; filled by [Library.browse] only, else 0. */
     val cueCount: Int = 0,
+    /** Memory cues and saved loops (T-082); filled like [cueCount]. */
+    val memoryCount: Int = 0,
 ) {
     val display: String get() = if (artist.isBlank()) title else "$artist - $title"
 
@@ -57,6 +59,25 @@ fun normaliseTags(raw: String): String =
 data class TagCount(val tag: String, val count: Int)
 
 data class CuePoint(val index: Int, val position: Double, val label: String = "")
+
+/**
+ * A memory cue, or with [loopEnd] a saved loop (T-082). Any number per
+ * track. [colour] is the rekordbox colour id (0 none, 1-8 Pink..Purple).
+ */
+data class MemoryPoint(
+    val id: Long = 0,
+    val time: Double,
+    val loopEnd: Double? = null,
+    val label: String = "",
+    val colour: Int = 0,
+) {
+    val isLoop: Boolean get() = loopEnd != null && loopEnd > time
+
+    /** Same place and kind: 2 ms apart at most, as rekordbox stores milliseconds. */
+    fun sameAs(o: MemoryPoint): Boolean =
+        kotlin.math.abs(time - o.time) < 0.002 && isLoop == o.isLoop &&
+            (!isLoop || kotlin.math.abs(loopEnd!! - o.loopEnd!!) < 0.002)
+}
 
 /** A saved search (T-062): shown as a chip, re-run on every use, never stores results. */
 /** One play session in the history: [id] is its start time (ms), [tracks] the distinct tracks played. */
@@ -111,7 +132,7 @@ data class Source(
  */
 class Library(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 8) {
+    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 9) {
         init {
             // WAL so the UI and analysis keep reading while an import batch commits.
             setWriteAheadLoggingEnabled(true)
@@ -192,6 +213,18 @@ class Library(context: Context) {
             createSmartCratesTable(db)
             createHistoryTable(db)
             createLookupIndices(db)
+            createMemoryPointsTable(db)
+        }
+
+        /** Memory cues and saved loops (T-082): CREATE only, never drops or rewrites. */
+        private fun createMemoryPointsTable(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS memory_points (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, track_id INTEGER NOT NULL, " +
+                    "position REAL NOT NULL, loop_end REAL, " +
+                    "label TEXT NOT NULL DEFAULT '', colour INTEGER NOT NULL DEFAULT 0)",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_memory_points_track ON memory_points(track_id)")
         }
 
         /** Played history (T-069): one row per track played for 30 s, grouped by session start. */
@@ -262,6 +295,7 @@ class Library(context: Context) {
             if (oldVersion < 7) createSmartCratesTable(db)
             // Only ever CREATEs: no existing table or row is touched.
             if (oldVersion < 8) createHistoryTable(db)
+            if (oldVersion < 9) createMemoryPointsTable(db)
         }
     }
 
@@ -284,6 +318,8 @@ class Library(context: Context) {
     }
 
     companion object {
+        private const val MEMORY_COUNT_SQL =
+            "(SELECT COUNT(*) FROM memory_points m WHERE m.track_id = t.id) AS memory_count"
         private const val HAS_CUES_SQL = "EXISTS (SELECT 1 FROM cues WHERE cues.track_id = t.id)"
         private const val UNSORTED_SQL = "NOT EXISTS (SELECT 1 FROM crate_tracks x " +
             "JOIN crates c ON c.id = x.crate_id WHERE x.track_id = t.id AND c.kind = 0)"
@@ -445,7 +481,7 @@ class Library(context: Context) {
         // The crate argument binds inside the JOIN, so it has to come first.
         val ordered = if (crateId != null) listOf(args.removeAt(args.size - 1)) + args else args
         val rows = query(
-            "SELECT t.*, (SELECT COUNT(*) FROM cues WHERE cues.track_id = t.id) AS cue_count " +
+            "SELECT t.*, (SELECT COUNT(*) FROM cues WHERE cues.track_id = t.id) AS cue_count, $MEMORY_COUNT_SQL " +
                 "FROM tracks t $join WHERE 1=1$where ORDER BY $order",
             ordered.toTypedArray(),
         )
@@ -565,6 +601,7 @@ class Library(context: Context) {
             val tags = c.getColumnIndexOrThrow("tags")
             val energy = c.getColumnIndexOrThrow("energy")
             val cueCount = c.getColumnIndex("cue_count")
+            val memoryCount = c.getColumnIndex("memory_count")
             while (c.moveToNext()) {
                 out.add(
                     TrackEntry(
@@ -589,6 +626,7 @@ class Library(context: Context) {
                         tags = c.getString(tags),
                         energy = c.getInt(energy),
                         cueCount = if (cueCount >= 0) c.getInt(cueCount) else 0,
+                        memoryCount = if (memoryCount >= 0) c.getInt(memoryCount) else 0,
                     ),
                 )
             }
@@ -677,7 +715,7 @@ class Library(context: Context) {
         ).use { c -> while (c.moveToNext()) first[c.getLong(0)] = c.getLong(1) }
         if (first.isEmpty()) return emptyList()
         val rows = query(
-            "SELECT t.*, (SELECT COUNT(*) FROM cues WHERE cues.track_id = t.id) AS cue_count FROM tracks t " +
+            "SELECT t.*, (SELECT COUNT(*) FROM cues WHERE cues.track_id = t.id) AS cue_count, $MEMORY_COUNT_SQL FROM tracks t " +
                 "WHERE t.id IN (SELECT track_id FROM history WHERE session = ?)",
             arrayOf(session.toString()),
         ).associateBy { it.id }
@@ -732,6 +770,75 @@ class Library(context: Context) {
             }
         }
         return out
+    }
+
+    // ---- memory cues and saved loops (T-082) ----------------------------
+
+    fun memoryPoints(trackId: Long): List<MemoryPoint> {
+        val out = mutableListOf<MemoryPoint>()
+        db.rawQuery(
+            "SELECT id, position, loop_end, label, colour FROM memory_points WHERE track_id = ? ORDER BY position, id",
+            arrayOf(trackId.toString()),
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.add(MemoryPoint(c.getLong(0), c.getDouble(1), if (c.isNull(2)) null else c.getDouble(2), c.getString(3), c.getInt(4)))
+            }
+        }
+        return out
+    }
+
+    /** Every track's memory points in one query, for the backup export. */
+    fun allMemoryPoints(): Map<Long, List<MemoryPoint>> {
+        val out = HashMap<Long, MutableList<MemoryPoint>>()
+        db.rawQuery(
+            "SELECT track_id, id, position, loop_end, label, colour FROM memory_points ORDER BY track_id, position, id",
+            null,
+        ).use { c ->
+            while (c.moveToNext()) {
+                out.getOrPut(c.getLong(0)) { ArrayList() }.add(
+                    MemoryPoint(c.getLong(1), c.getDouble(2), if (c.isNull(3)) null else c.getDouble(3), c.getString(4), c.getInt(5)),
+                )
+            }
+        }
+        return out
+    }
+
+    fun memoryCount(trackId: Long): Int =
+        db.rawQuery("SELECT COUNT(*) FROM memory_points WHERE track_id = ?", arrayOf(trackId.toString())).use { c ->
+            if (c.moveToFirst()) c.getInt(0) else 0
+        }
+
+    fun addMemoryPoint(trackId: Long, p: MemoryPoint): Long {
+        val v = ContentValues().apply {
+            put("track_id", trackId)
+            put("position", p.time)
+            if (p.isLoop) put("loop_end", p.loopEnd) else putNull("loop_end")
+            put("label", p.label)
+            put("colour", p.colour)
+        }
+        return db.insert("memory_points", null, v)
+    }
+
+    fun deleteMemoryPoint(id: Long) {
+        db.delete("memory_points", "id = ?", arrayOf(id.toString()))
+    }
+
+    /**
+     * Adds the [points] this track does not already have (same time and kind,
+     * see [MemoryPoint.sameAs]); existing ones are never changed. Returns how
+     * many were added. Used by the rekordbox import and the backup restore.
+     */
+    fun mergeMemoryPoints(trackId: Long, points: List<MemoryPoint>): Int {
+        if (points.isEmpty()) return 0
+        val have = memoryPoints(trackId).toMutableList()
+        var added = 0
+        for (p in points) {
+            if (have.any { it.sameAs(p) }) continue
+            addMemoryPoint(trackId, p)
+            have.add(p)
+            added++
+        }
+        return added
     }
 
     fun setMusicalKey(id: Long, key: String) {
