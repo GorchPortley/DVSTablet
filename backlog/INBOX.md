@@ -84,3 +84,4 @@ analysis FFT for hour-long mixes; PVBR index in the rekordbox export; caiaq.h co
 - [Adrian, 2026-11-29] FEATURE: instant doubles: load the track playing on the other deck at the same position, tempo and play state (Serato-style). Needs a ticket.
 - [Adrian, 2026-11-29, 0.45.0] rekordbox USB import (T-012) works: tracks with hot cues and grids loaded fine (light testing). USB export (T-036) not yet tested by Adrian.
 - [2026-11-30, onn tablet] `uiautomator dump` crashes (NPE in AccessibilityNodeInfoDumper.childNafCheck) on the MIX view, so `tt.py ui`/`tap` and drive.py cannot read that screen; LIBRARY view dumps fine. Likely a Compose node with a null child; try `uiautomator dump --compressed` or a fallback in tt.py.
+- [from T-074] app/src/main/java/com/turntablet/dvs/ui/SetupSheet.kt: add an "MT quality" (High/Light) row; for now it is only a long-press on the MT pill.

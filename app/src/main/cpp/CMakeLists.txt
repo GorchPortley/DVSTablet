@@ -21,6 +21,14 @@ add_library(turntable SHARED
 
 target_include_directories(turntable PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
+# T-074 master tempo "High": Signalsmith Stretch + Signalsmith Linear (MIT,
+# header-only, vendored - see third_party/VENDORED.txt). Built-in FFT only:
+# no xsimd / IPP / CMSIS / PFFFT backends, no FetchContent.
+target_include_directories(turntable PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/signalsmith-stretch/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/signalsmith-linear/include
+)
+
 # -ffast-math is set in the Gradle cppFlags; keep denormals cheap too.
 target_compile_options(turntable PRIVATE -Wall -Wno-unused-parameter)
 

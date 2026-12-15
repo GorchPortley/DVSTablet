@@ -32,6 +32,7 @@ void Player::init(unsigned sampleRate) {
     volume_ = 0.0;
     timecodeDisconnected_ = false;
     stretch_.init(sampleRate);
+    hq_.init(sampleRate);  // allocates: engine setup only, never the audio thread
     klGate_.reset();
     klEngaged_ = false;
     klFade_ = 0;
@@ -318,8 +319,12 @@ void Player::renderStretched(float* out, unsigned frames, double step, double st
     src.data = tr->at(0);
     src.frames = tr->frames();
     src.rate = tr->rate();
-    stretch_.render(src, out, frames, position_ - offset_, step, klGate_.smooth, startVol,
-                    endVol);
+    if (klQualityUsed_ == static_cast<int>(StretchQuality::High)) {
+        hq_.render(src, out, frames, position_ - offset_, step, klGate_.smooth, startVol, endVol);
+    } else {
+        stretch_.render(src, out, frames, position_ - offset_, step, klGate_.smooth, startVol,
+                        endVol);
+    }
     lock_.clear(std::memory_order_release);
 }
 
@@ -425,10 +430,24 @@ void Player::collect(float* out, unsigned frames) {
     } else {
         klGate_.reset();
     }
+    // MT quality: switch stretchers only while neither is audible; if the
+    // deck is key-locked, let go first (it re-engages on the new one).
+    const int klQuality = klQuality_.load(std::memory_order_relaxed);
+    if (klQuality != klQualityUsed_) {
+        if (!klEngaged_ && klFade_ == 0) {
+            klQualityUsed_ = klQuality;
+        } else {
+            klWant = false;
+            klGate_.reset();
+        }
+    }
     if (klWant != klEngaged_) {
         klEngaged_ = klWant;
         klFade_ = kKeyLockFadeFrames;
-        if (klWant) stretch_.reset();
+        if (klWant) {
+            stretch_.reset();
+            hq_.reset();
+        }
     }
 
     // A quantized cue jump (T-072) waits for the next beat below. If the

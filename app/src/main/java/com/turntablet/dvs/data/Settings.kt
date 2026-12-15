@@ -41,6 +41,8 @@ class Settings(context: Context) {
         const val OUTPUT_INTERNAL_MIXER = "output_internal_mixer"
         const val CUE_ZONES = "cue_zones"
         const val QUANTIZE = "quantize"
+        /** T-074 MT quality: true = Light (WSOLA), false = High (Signalsmith, default). */
+        const val KEY_LOCK_LIGHT = "key_lock_light"
 
         fun inputPair(deck: Int) = "input_pair_$deck"
         fun outputPair(deck: Int) = "output_pair_$deck"
