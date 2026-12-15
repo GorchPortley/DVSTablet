@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P0 | M | opus | medium | tab | T-080 |
+| NEEDS-HW-TEST | P0 | M | opus | medium | tab | T-080 |
 
 **Files you may touch:** whatever the cause needs (name them); `tools/` for a heap-dump helper.
 
@@ -31,7 +31,40 @@ already full). ~1.5 h in the background kills it.
 ## Acceptance
 - [ ] The growing object and its holder are named in the notes, with before/after heap numbers.
 - [ ] Debug app backgrounded 10 min: Dalvik heap stays within ~20 MB of where it started.
-- [ ] Standard (release) build passes; tests pass.
+- [x] Standard (release) build passes; tests pass.
 
 ## Hardware test (Adrian)
 1. Leave the app in the background (or screen off) for 2 hours, come back: it is still running, no crash.
+
+## Implementation notes (2026-12-15, claude-opus-5-5)
+- **Setup:** debug build (`com.turntablet.dvs.debug`, `adb install -r`), library = `Music/TurnTablet Tracks/Bass`
+  (6 tracks, read-only grant), Guah/Dokument loaded on decks 1/2, no Audio 8 (tablet cabled to the PC), no Plex.
+- **Android 14 freezes the backgrounded app.** A few seconds after HOME, `dumpsys activity processes` shows
+  `isFrozen=true`, so nothing runs and the heap cannot change. Readings taken while frozen mean nothing.
+  The rest was measured with `am unfreeze --sticky com.turntablet.dvs.debug`.
+- **No growing object found in this setup.** Backgrounded and unfrozen, the poll loop running (main thread
+  ~4% CPU): `am dumpheap` at +0 and +5 min, reachable objects only: **18,510,110 -> 18,510,515 bytes**
+  (+405 B). The raw dump had 994 `DeckUi` / 497 `ArrayList`, all unreachable garbage from the poll loop.
+  dumpsys "Heap Alloc" counts garbage too: the real app showed 69.9 MB, then 14.3 MB after one GC.
+  So the T-080 "+5 MB/min" readings do not prove a leak. Not reproduced: Audio 8 connected,
+  12k-track library, Plex.
+- **What the crash does show:** in both OOMs (21:16 and 00:45, the 00:45 one from a build that already had the
+  T-080 fix; `kf0`/`ju` match mappings 8734396..03c80d4) the dying coroutine is suppressed
+  `[...{Cancelling}, Dispatchers.IO]`. It had already been cancelled and was still inside
+  `Library.query`. `refreshLibrary` cancels the previous job, but its query cannot be interrupted, so every call
+  made while a query runs started another full-library query in parallel on Dispatchers.IO (up to 64 at once,
+  each holding the whole 12k-row result). Callers that can fire repeatedly without a tap: `updateKeyReference`
+  (poll loop, ~30 Hz, when the search has `key:match` and the shifted key flickers), `updatePlayed`
+  (history facet), `refreshOffline`/Plex jobs.
+- **Fix:** `refreshLibrary` runs on `Dispatchers.IO.limitedParallelism(1)` (`browseDispatcher`). At most one query
+  runs, plus one queued; a queued job that gets cancelled never starts.
+- Tool: `tools/hprof_hist.py`. Histogram or diff of two `hprof-conv`'d dumps; `--live` keeps only
+  reachable objects; `--refs`/`--path <Class>` shows the holders.
+- Files changed: `DjViewModel.kt`, `tools/hprof_hist.py` (new).
+- Build: BUILD SUCCESSFUL; tests 79/79.
+- Deviations from the ticket: acceptance 1 is not met. No growing object or holder could be named, because
+  the leak did not reproduce in the debug app without the Audio 8, the big library and Plex.
+  Acceptance 2 holds for this setup only: the live heap was flat over 5 min, not the full 10 min.
+  The fix targets the crash mechanism, not an observed leak. If it still dies: connect over wireless adb with
+  the Audio 8 attached, run the debug app with Adrian's setup, `am unfreeze --sticky` it, background it, then
+  take two dumps and run `python tools/hprof_hist.py h1.hprof h2.hprof --live`.
