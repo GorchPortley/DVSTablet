@@ -1,0 +1,53 @@
+# T-074: Master tempo (key lock): change speed without changing pitch
+
+| Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
+|---|---|---|---|---|---|---|
+| TODO | P1 | L | opus | high | yes | — |
+
+**Files you may touch:** `app/src/main/cpp/player.h`, `app/src/main/cpp/player.cpp`, `app/src/main/cpp/engine.cpp`,
+a new `app/src/main/cpp/timestretch.{h,cpp}`, a vendored library under `app/src/main/cpp/third_party/<lib>/`
+(with its LICENSE), `app/src/main/cpp/CMakeLists.txt`, `app/src/main/cpp/jni_bridge.cpp` + `NativeEngine.kt`
+(grep first, rule 7), `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/ui/DeckPanel.kt`,
+`app/src/main/java/com/turntablet/dvs/data/Settings.kt`, `app/src/main/java/com/turntablet/dvs/data/Keys.kt` (T-071's pitch shift),
+`README.md`, host tests under `app/src/test/cpp/`.
+
+## Why (Adrian, 2026-12-14)
+"Add master tempo mode to preserve pitch." Pioneer calls it MASTER TEMPO, Serato/Traktor KEY LOCK:
+pitch-fader changes alter tempo only; the key stays.
+
+## What to change
+1. **Library choice (research first, note it in the README):** a time-stretcher that is
+   real-time capable on a mid-range ARM tablet, licence-compatible with GPL-3, and can run with no
+   allocation after setup. Candidates: Signalsmith Stretch (MIT, header-only), SoundTouch
+   (LGPL-2.1), Rubber Band (GPL-2+; its R3 engine may be too heavy). Prefer quality at DJ tempo
+   ranges (±8-16%) and low latency. Vendor the source; no network fetch at build time.
+2. **Per-deck MT pill**, saved in Settings, default off. With MT on, the player renders through
+   the stretcher at ratio = playback speed, with pitch preserved.
+3. **Where key lock must let go** (all DJ software does this): scratching, back-spins, stopping
+   and starting, and speeds outside a band (e.g. |speed - 1| > 0.25, or speed < 0.1) play
+   unstretched (normal vinyl behaviour), with a short crossfade between paths. In ABS/REL that
+   means key lock follows the record only while it is spinning near nominal speed. Smooth the
+   ratio fed to the stretcher so turntable wow and timecode jitter do not warble the pitch.
+4. **Real-time rules (CLAUDE.md 1):** all stretcher buffers allocated when a deck loads (or at
+   engine start), never in the callback; no locks, logging, I/O, JNI on the audio/USB thread.
+   Measure CPU: report per-block render time with MT on for both decks (use the existing
+   diagnostics counters; no logging on the audio path). If two decks of MT do not fit the
+   budget at the current period, say so and offer the cheaper setting.
+5. **Latency:** the stretcher adds delay; compensate the reported deck position (waveform,
+   cues, quantize T-072, slip T-073, zones T-067) so the playhead still matches what is heard.
+6. T-071 key matching: with MT on, the deck's key is its original key (no pitch shift).
+7. With MT off on every deck, the audio path is exactly as now.
+
+## Do NOT
+- Touch caiaq output scheduling (rule 5). Add a dependency that downloads at build time.
+
+## Acceptance
+- [ ] MT on, INT at +8%: tempo up, key unchanged (a sustained note stays the same pitch); no clicks.
+- [ ] MT on, REL: scratching sounds like normal vinyl; letting go returns to key-locked play without a jump.
+- [ ] Two decks with MT on, playing for 10 minutes: no new dropouts (compare starvation counters to MT off).
+- [ ] MT off: unchanged. Standard build passes; host tests pass.
+
+## Hardware test (Adrian)
+1. INT, MT on, pitch +8%: the track is faster but stays in key against the other deck at 0%.
+2. REL, MT on: ride the pitch fader ±6% - tempo follows, key does not. Scratch: sounds like vinyl.
+3. Both decks MT on for a whole mix: no new crackles.
