@@ -1,0 +1,13 @@
+--------- beginning of crash
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: FATAL EXCEPTION: DefaultDispatcher-worker-31
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: Process: com.turntablet.dvs, PID: 22419
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: java.lang.OutOfMemoryError: Failed to allocate a 120 byte allocation with 320 free bytes and 320B until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	at ie0.q(SourceFile:163)
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	at ie0.e(SourceFile:568)
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	at qt.q(SourceFile:1199)
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	at ib.h(SourceFile:7)
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	at rq.run(SourceFile:113)
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	at ah0.run(SourceFile:3)
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	at ce1.run(SourceFile:2)
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	at lm.run(SourceFile:87)
+12-14 21:16:29.565 22419 24635 E AndroidRuntime: 	Suppressed: fq: [hb1{Cancelling}@8378ce1, Dispatchers.IO]
