@@ -56,7 +56,7 @@ object RekordboxAnlzWriter {
         val o = Out()
         o.tag("PQTZ"); o.u4(0x18); o.u4(0x18 + 8 * beats.size)
         o.u4(0)
-        o.u4(0x00800000)
+        o.u4(0x00080000)                      // as rekordbox writes (was 0x00800000: grid ignored)
         o.u4(beats.size)
         for (b in beats) {
             o.u2(b.beatNumber)
@@ -97,7 +97,7 @@ object RekordboxAnlzWriter {
             o.tag("PCPT"); o.u4(0x1c); o.u4(0x38)
             o.u4(if (hot) c.hotCue else 0)
             o.u4(0)                                   // status: not an active loop
-            o.u4(0x00100000)
+            o.u4(0x00010000)              // as rekordbox writes (was 0x00100000: cues ignored)
             // The entries form a doubly linked list: previous, next, 0xffff at the ends.
             o.u2(if (i == 0) 0xffff else i - 1)
             o.u2(if (i == cues.size - 1) 0xffff else i + 1)
@@ -172,7 +172,7 @@ object RekordboxAnlzWriter {
         val o = Out()
         o.tag(fourcc); o.u4(0x14); o.u4(0x14 + n)
         o.u4(n)
-        o.u4(0x00100000)
+        o.u4(0x00010000)                      // as rekordbox writes (was 0x00100000: waveform ignored)
         for (c in cols) o.u1(if (n == 100) c[0] * 15 / 255 else monoByte(c))
         return o.bytes.toByteArray()
     }

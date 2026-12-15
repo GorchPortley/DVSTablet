@@ -149,6 +149,35 @@ class RekordboxWriterTest {
         assertEquals(0.2, late.firstBeat(128.0), 0.001)
     }
 
+    /**
+     * The tag-header constants rekordbox itself writes (checked against a
+     * rekordbox 6 ANLZ0000.DAT, 2026-12-15). With 0x00800000/0x00100000 here
+     * rekordbox ignored the grid, waveform and cues of a whole export.
+     */
+    @Test
+    fun datHeaders_matchRekordbox() {
+        val dat = RekordboxAnlzWriter.writeDat(
+            "/Contents/A/B/x.mp3", RekordboxAnlzWriter.beatGrid(124.0, 0.3, 30.0), cues, waveform(30), 30.0,
+        )
+        fun tag(fourcc: String, nth: Int = 0): Int {
+            var o = 0x1c
+            var seen = 0
+            while (o + 12 <= dat.size) {
+                val t = String(dat, o, 4, Charsets.US_ASCII)
+                val len = java.nio.ByteBuffer.wrap(dat, o + 8, 4).int
+                if (t == fourcc && seen++ == nth) return o
+                o += len
+            }
+            error("no $fourcc")
+        }
+        fun u4(at: Int) = java.nio.ByteBuffer.wrap(dat, at, 4).int
+        assertEquals(0x00080000, u4(tag("PQTZ") + 16))
+        assertEquals(0x00010000, u4(tag("PWAV") + 16))
+        assertEquals(0x00010000, u4(tag("PWV2") + 16))
+        val pcob = tag("PCOB")  // hot cue list comes first
+        assertEquals(0x00010000, u4(pcob + 0x18 + 0x14))  // first PCPT's word after status
+    }
+
     private val cues = listOf(
         RekordboxAnlzWriter.Cue(3, 64.123, "Drop"),
         RekordboxAnlzWriter.Cue(1, 0.5),

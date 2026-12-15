@@ -92,7 +92,7 @@ class RekordboxAnlzTest {
 
     /** PQTZ beat grid; each beat is (position in bar, BPM x 100, time in ms). */
     private fun pqtz(vararg beats: Triple<Int, Int, Int>): ByteArray {
-        val body = Be().u4(0).u4(0x00800000).u4(beats.size)
+        val body = Be().u4(0).u4(0x00080000).u4(beats.size)
         beats.forEach { (n, bpm, ms) -> body.u2(n).u2(bpm).u4(ms) }
         return tag("PQTZ", 24, body.build())
     }
