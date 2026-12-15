@@ -381,25 +381,33 @@ fun DeckPanel(
         Spacer(Modifier.height(8.dp))
 
         // ---- hot cues ----
+        val vm: DjViewModel = viewModel()
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("CUES", color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
+            // T-073 slip, per deck. ABS takes its position from the record,
+            // so slip has nothing to do there.
+            val slipUsable = deck.mode != NativeEngine.MODE_ABSOLUTE
+            Pill("SLIP", slipUsable && vm.slipDecks.getOrElse(deck.index) { false }, accent,
+                enabled = slipUsable) { vm.toggleSlip(deck.index) }
+            Spacer(Modifier.width(6.dp))
             // T-072 quantize. One app-wide setting; every deck shows it.
-            val vm: DjViewModel = viewModel()
             Pill("Q", vm.quantize, accent) { vm.enableQuantize(!vm.quantize) }
         }
+        val onHold: (Int) -> Unit = { vm.holdCue(deck.index, it) }
+        val onRelease: (Int) -> Unit = { vm.releaseCue(deck.index, it) }
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (i in 0 until 4) {
                 CueButton(i, deck.cues.getOrElse(i) { -1.0 }, accent, Modifier.weight(1f),
-                    onCueTap, onCueLongPress)
+                    onCueTap, onCueLongPress, deck.slip, onHold, onRelease)
             }
         }
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (i in 4 until 8) {
                 CueButton(i, deck.cues.getOrElse(i) { -1.0 }, accent, Modifier.weight(1f),
-                    onCueTap, onCueLongPress)
+                    onCueTap, onCueLongPress, deck.slip, onHold, onRelease)
             }
         }
 
@@ -498,19 +506,25 @@ private fun CueButton(
     modifier: Modifier,
     onTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
+    slip: Boolean,
+    onHold: (Int) -> Unit,
+    onRelease: (Int) -> Unit,
 ) {
     val set = position >= 0
     // The gesture coroutine outlives recompositions; call through the latest
     // callbacks, not the ones captured when the button first appeared.
     val tap by rememberUpdatedState(onTap)
     val long by rememberUpdatedState(onLongPress)
+    val hold by rememberUpdatedState(onHold)
+    val release by rememberUpdatedState(onRelease)
     Box(
         modifier = modifier
             .height(42.dp)
             .clip(RoundedCornerShape(6.dp))
             .background(if (set) accent.copy(alpha = 0.25f) else Palette.PanelHigh)
             .border(1.dp, if (set) accent else Palette.Border, RoundedCornerShape(6.dp))
-            .pointerInputCue(index, { tap(it) }, { long(it) }),
+            .pointerInputCue(index, { tap(it) }, { long(it) }, slip && set,
+                { hold(it) }, { release(it) }),
         contentAlignment = Alignment.Center,
     ) {
         // Single lines only: on the tablet's narrow pads a wrapped line was
@@ -548,12 +562,28 @@ private fun CueButton(
     }
 }
 
-/** Tap jumps to the cue; long press sets it, or clears one already set. */
+/**
+ * Tap jumps to the cue; long press sets it, or clears one already set.
+ * With [slipHold] (T-073: slip on, cue set) the press is held instead: down
+ * jumps, up returns the track, so clearing a cue needs SLIP off.
+ */
 private fun Modifier.pointerInputCue(
     index: Int,
     onTap: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
-): Modifier = this.pointerInput(index) {
+    slipHold: Boolean,
+    onHold: (Int) -> Unit,
+    onRelease: (Int) -> Unit,
+): Modifier = this.pointerInput(index, slipHold) {
+    if (slipHold) {
+        awaitEachGesture {
+            awaitFirstDown()
+            onHold(index)
+            // finally: a gesture cancelled mid-hold must not leave the cue held.
+            try { waitForUpOrCancellation() } finally { onRelease(index) }
+        }
+        return@pointerInput
+    }
     detectTapGestures(
         onTap = { onTap(index) },
         onLongPress = { onLongPress(index) },

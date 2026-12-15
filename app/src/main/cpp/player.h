@@ -50,6 +50,73 @@ inline double nextBeatBoundary(double t, bool forward, double firstBeat, double 
     return firstBeat + k * beatLen;
 }
 
+// Slip mode (T-073). While a slip event is active the track keeps running
+// underneath at the deck's nominal speed; when it ends, playback returns
+// to where it would have been. Pure parts here, for the host test.
+
+// REL scratch detection, as fractions of the nominal speed.
+constexpr double kSlipStartBand = 0.20;    // a departure beyond this is a scratch
+constexpr double kSlipEndBand = 0.06;      // back within this counts as released
+constexpr double kSlipEndSeconds = 0.10;   // ...for this long ends the scratch
+constexpr double kSlipSettleSeconds = 0.25; // steady this long before arming
+constexpr double kSlipMinSpeed = 0.5;      // below this the record is "stopped"
+constexpr double kSlipSteadyRc = 0.1;      // smoothing of the steady speed
+// `nominal` only follows within this band, so the start of a slow brake
+// (hand on the platter) is not mistaken for a new nominal speed.
+constexpr double kSlipTrackBand = 0.02;
+// Crossfade from the event's audio to the slip position on return.
+constexpr unsigned kSlipFadeFrames = 128;  // 2.7 ms at 48 kHz
+
+// Where the slip position is `frames` samples later at `speed`.
+inline double slipAdvance(double slipPos, double speed, unsigned frames, double sampleDt) {
+    return slipPos + speed * sampleDt * static_cast<double>(frames);
+}
+
+// Tells a scratch from steady play by the record's speed alone. `nominal`
+// is the record's last steady speed: it follows the record while it plays
+// steadily and is frozen while a scratch is in progress.
+struct ScratchDetector {
+    double steady = 0.0;   // smoothed speed
+    double nominal = 0.0;  // the speed the track runs at under a scratch
+    double settled = 0.0;  // seconds near `steady` since the record last stopped
+    double near = 0.0;     // seconds back near `nominal` during a scratch
+    bool scratching = false;
+
+    void reset() { *this = ScratchDetector(); }
+
+    // Feeds one block's speed; returns true while a scratch is in progress.
+    bool update(double pitch, double dt) {
+        if (scratching) {
+            const bool back = pitch * nominal > 0.0 &&
+                              std::fabs(pitch - nominal) <= kSlipEndBand * std::fabs(nominal);
+            near = back ? near + dt : 0.0;
+            if (near < kSlipEndSeconds) return true;
+            // Released. Re-armed at once, so back-to-back scratches count.
+            scratching = false;
+            steady = nominal;
+            settled = kSlipSettleSeconds;
+            return false;
+        }
+        const double ref = std::fabs(nominal);
+        if (settled >= kSlipSettleSeconds && ref >= kSlipMinSpeed &&
+            (pitch * nominal < 0.0 || std::fabs(pitch - nominal) > kSlipStartBand * ref)) {
+            scratching = true;
+            near = 0.0;
+            return true;
+        }
+        steady += dt / (kSlipSteadyRc + dt) * (pitch - steady);
+        const bool moving = std::fabs(steady) >= kSlipMinSpeed;
+        const double dev = std::fabs(pitch - steady);
+        const bool inBand = moving && dev <= kSlipEndBand * std::fabs(steady);
+        // Once settled, a departure keeps it armed (it is what is being
+        // looked for); only a stopped record has to settle again.
+        if (!moving) settled = 0.0;
+        else if (inBand) settled += dt;
+        if (!moving || dev <= kSlipTrackBand * std::fabs(steady)) nominal = steady;
+        return false;
+    }
+};
+
 enum class DeckMode {
     Absolute,  // needle position maps to track position - full needle drop
     Relative,  // only speed is taken from the record; needle drops ignored
@@ -76,6 +143,8 @@ struct DeckState {
     bool cueZones = false;     // T-067: zones on and the deck is in REL
     int zoneJumps = 0;         // count of zone-triggered cue jumps
     int lastZone = -1;         // 0-based zone of the latest one
+    bool slip = false;         // T-073: slip on and the deck is not in ABS
+    double slipPosition = -1.0; // where the track would be; -1 with no event
 };
 
 class Player {
@@ -125,6 +194,20 @@ public:
     // T-067 needle-drop cue zones; only acts in Relative mode.
     void setCueZones(bool on) { cueZones_.store(on, std::memory_order_relaxed); }
 
+    // T-073 slip mode, per deck; no effect in Absolute mode.
+    void setSlip(bool on) { slip_.store(on, std::memory_order_relaxed); }
+    bool slip() const { return slip_.load(std::memory_order_relaxed); }
+    // Hot cue press-and-hold. With slip on (REL/INT) the press is a slip
+    // event: it jumps to the cue (quantized as jumpToCue) and the release
+    // returns. Otherwise the press is a plain jumpToCue. collect() acts on it.
+    void holdCue(int index) {
+        if (index >= 0 && index < kNumCues) cueHold_.store(index, std::memory_order_release);
+    }
+    void releaseCue(int index) {
+        int held = index;
+        cueHold_.compare_exchange_strong(held, -1, std::memory_order_acq_rel);
+    }
+
     void setLoop(double inSeconds, double outSeconds);
     void setLoopEnabled(bool on) { loopEnabled_ = on; }
     void clearLoop();
@@ -157,6 +240,14 @@ private:
     // Renders one contiguous run with no loop boundary inside it.
     void renderChunk(float* out, unsigned frames, double step, double startVol,
                      double endVol);
+    // Slip (T-073), all on the audio thread. slipUpdate() runs once per
+    // block before rendering; it returns true when the event just ended
+    // and the track has been moved back to the slip position.
+    bool slipUpdate(double dt, bool on);
+    void slipStart(double trackPos);
+    void slipCancel();
+    // The speed the track runs at underneath the event.
+    double slipSpeed() const;
 
     // Tracking constants, from xwax.
     static constexpr double kSyncTime = 0.5;      // seconds to pull back into sync
@@ -204,6 +295,23 @@ private:
     // Track seconds of a quantized cue jump waiting for the next beat, or
     // -1 for none. Set by the UI thread, taken by collect().
     std::atomic<double> pendingCue_{-1.0};
+
+    // Slip (T-073). The UI writes only the atomics; the rest is the audio
+    // thread's.
+    std::atomic<bool> slip_{false};
+    std::atomic<int> cueHold_{-1};          // index held, -1 for none
+    std::atomic<bool> slipCancelReq_{false}; // a track load drops the event
+    std::atomic<double> slipGhost_{-1.0};   // published slipPos_, -1 idle
+    int cueHoldSeen_ = -1;
+    bool slipActive_ = false;
+    double slipPos_ = 0.0;                  // track seconds
+    // What keeps the event going; it ends when none is left.
+    bool slipCue_ = false;
+    bool slipLoop_ = false;
+    bool slipPause_ = false;
+    bool slipScratch_ = false;
+    bool prevPlaying_ = false;
+    ScratchDetector scratch_;
 
     bool loopEnabled_ = false;
     double loopIn_ = 0.0;

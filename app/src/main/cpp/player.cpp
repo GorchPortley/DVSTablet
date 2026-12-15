@@ -47,6 +47,7 @@ void Player::setTrack(Track* t) {
     syncPitch_ = 1.0;
     timecodeDisconnected_ = false;
     pendingCue_.store(-1.0, std::memory_order_relaxed);
+    slipCancelReq_.store(true, std::memory_order_release);
     clearLoop();
 }
 
@@ -133,6 +134,9 @@ void Player::followNeedle() {
     zoneArmed_ = true;
 
     if (zone >= 0 && cues_[zone] >= 0.0) {
+        // A zone drop is a deliberate seek: it ends any slip event where
+        // it stands, without the return (T-073).
+        slipCancel();
         cueTo(cues_[zone]);
         lastZone_.store(zone, std::memory_order_relaxed);
         zoneJumps_.fetch_add(1, std::memory_order_release);
@@ -141,6 +145,100 @@ void Player::followNeedle() {
         // carries on from where it was.
         offset_ += jump;
     }
+}
+
+// Slip (T-073). An event starts on a hot cue press (held), the first wrap
+// of a loop, a pause in INT, or a scratch in REL; it lasts while any of
+// them does. Starting records where the track is; from then slipPos_
+// advances at slipSpeed() each rendered chunk. When the last cause ends,
+// the track moves to slipPos_. A quantized cue press starts the event at
+// the press, and the jump itself waits for the beat as usual; releasing
+// before the beat drops the jump. Other seeks during an event (beat jump,
+// a plain cue tap, waveform seek) are heard until the event ends.
+void Player::slipStart(double trackPos) {
+    if (slipActive_) return;
+    slipActive_ = true;
+    slipPos_ = trackPos;
+}
+
+void Player::slipCancel() {
+    slipActive_ = false;
+    slipCue_ = false;
+    slipLoop_ = false;
+    slipPause_ = false;
+    slipScratch_ = false;
+    scratch_.reset();
+}
+
+double Player::slipSpeed() const {
+    if (mode_ == DeckMode::Internal) {
+        // The pause itself does not stop the track underneath.
+        return (playing_ || slipPause_) ? internalPitch_ : 0.0;
+    }
+    // REL: the record's last steady speed, never the scratch.
+    return scratch_.nominal;
+}
+
+bool Player::slipUpdate(double dt, bool on) {
+    const bool wasPlaying = prevPlaying_;
+    prevPlaying_ = playing_;
+
+    const int held = cueHold_.load(std::memory_order_acquire);
+    const bool changed = held != cueHoldSeen_;
+    cueHoldSeen_ = held;
+    const bool pressed = changed && held >= 0;
+
+    if (slipCancelReq_.exchange(false, std::memory_order_acq_rel) || !on) slipCancel();
+    if (!on) {
+        // Slip off or ABS: a held press is an ordinary trigger.
+        if (pressed) jumpToCue(held);
+        return false;
+    }
+
+    const double trackPos = position_ - offset_;
+
+    if (pressed && cues_[held] >= 0.0) {
+        slipStart(trackPos);
+        slipCue_ = true;
+        jumpToCue(held);
+    } else if (changed && held < 0) {
+        slipCue_ = false;
+    }
+
+    if (mode_ == DeckMode::Internal) {
+        if (wasPlaying && !playing_) {
+            slipStart(trackPos);
+            slipPause_ = true;
+        }
+        if (playing_) slipPause_ = false;
+    } else {
+        slipPause_ = false;
+    }
+
+    if (mode_ == DeckMode::Relative) {
+        if (scratch_.update(pitch_, dt)) {
+            if (!slipScratch_) {
+                slipStart(trackPos);
+                slipScratch_ = true;
+            }
+        } else {
+            slipScratch_ = false;
+        }
+    } else {
+        scratch_.reset();
+        slipScratch_ = false;
+    }
+
+    // The loop's part starts at its first wrap, in collect().
+    if (!loopEnabled_) slipLoop_ = false;
+
+    if (slipActive_ && !(slipCue_ || slipLoop_ || slipPause_ || slipScratch_)) {
+        slipActive_ = false;
+        // Also drops a quantized jump still waiting for its beat.
+        cueTo(slipPos_);
+        return true;
+    }
+    return false;
 }
 
 void Player::renderChunk(float* out, unsigned frames, double step, double startVol,
@@ -229,6 +327,13 @@ void Player::collect(float* out, unsigned frames) {
         }
     }
 
+    // Slip (T-073). Before the step is worked out, so that a return's
+    // syncPitch_ reset and a held cue's jump both apply to this block.
+    const bool slipOn = slip_.load(std::memory_order_relaxed) && mode_ != DeckMode::Absolute;
+    const double offsetBefore = offset_;
+    const bool slipReturned = slipUpdate(dt, slipOn);
+    const double slipSpd = slipSpeed();
+
     // Fade with speed so that stopping the record is silent rather than
     // leaving a DC-ish tail, and so noise at a standstill is muted.
     double targetVolume;
@@ -255,11 +360,14 @@ void Player::collect(float* out, unsigned frames) {
     // idle preview): the interpolator would only multiply by zero.
     if (step == 0.0 && volume_ == 0.0 && targetVolume == 0.0) {
         std::memset(out, 0, sizeof(float) * frames * 2);
+        if (slipActive_) slipPos_ = slipAdvance(slipPos_, slipSpd, frames, sampleDt_);
+        slipGhost_.store(slipActive_ ? slipPos_ : -1.0, std::memory_order_relaxed);
         return;
     }
 
     unsigned done = 0;
     double vol = volume_;
+    const double blockStart = position_;
 
     while (done < frames) {
         unsigned chunk = frames - done;
@@ -305,6 +413,7 @@ void Player::collect(float* out, unsigned frames) {
         position_ += step * chunk;
         vol = chunkEndVol;
         done += chunk;
+        if (slipActive_) slipPos_ = slipAdvance(slipPos_, slipSpd, chunk, sampleDt_);
 
         if (fire) {
             // Land as far past the cue as we are past the beat, so the
@@ -320,10 +429,36 @@ void Player::collect(float* out, unsigned frames) {
             const double len = loopOut_ - loopIn_;
             const double trackPos = position_ - offset_;
             if ((step > 0.0 && trackPos >= loopOut_) || (step < 0.0 && trackPos < loopIn_)) {
+                // Slip: the first wrap is where the loop departs from the
+                // track, so the event starts here, not at the loop's setting.
+                if (slipOn) {
+                    slipStart(trackPos);
+                    slipLoop_ = true;
+                }
                 offset_ += std::floor((trackPos - loopIn_) / len) * len;
             }
         }
     }
+
+    if (slipReturned) {
+        // Crossfade out of where the event left the track, so the return
+        // does not click. A fixed stack buffer: no allocation here.
+        const unsigned n = std::min(frames, kSlipFadeFrames);
+        float old[kSlipFadeFrames * 2];
+        const double endPos = position_;
+        const double endOffset = offset_;
+        position_ = blockStart;
+        offset_ = offsetBefore;
+        renderChunk(old, n, step, volume_, volume_);
+        position_ = endPos;
+        offset_ = endOffset;
+        for (unsigned s = 0; s < n; s++) {
+            const float g = (static_cast<float>(s) + 0.5f) / static_cast<float>(n);
+            out[s * 2] = out[s * 2] * g + old[s * 2] * (1.0f - g);
+            out[s * 2 + 1] = out[s * 2 + 1] * g + old[s * 2 + 1] * (1.0f - g);
+        }
+    }
+    slipGhost_.store(slipActive_ ? slipPos_ : -1.0, std::memory_order_relaxed);
 
     volume_ = targetVolume;
 }
@@ -452,6 +587,8 @@ DeckState Player::snapshot() const {
     s.cueZones = mode_ == DeckMode::Relative && cueZones_.load(std::memory_order_relaxed);
     s.zoneJumps = zoneJumps_.load(std::memory_order_acquire);
     s.lastZone = lastZone_.load(std::memory_order_relaxed);
+    s.slip = mode_ != DeckMode::Absolute && slip_.load(std::memory_order_relaxed);
+    s.slipPosition = slipGhost_.load(std::memory_order_relaxed);
     return s;
 }
 
