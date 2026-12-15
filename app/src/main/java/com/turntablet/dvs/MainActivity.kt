@@ -69,6 +69,11 @@ import com.turntablet.dvs.ui.LibraryPane
 import com.turntablet.dvs.ui.MixerPanel
 
 class MainActivity : ComponentActivity() {
+    override fun onStop() {
+        super.onStop()
+        ViewModelProvider(this)[DjViewModel::class.java].autoBackupOnStop()
+    }
+
     private val usbDetachReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             usbDeviceExtra(intent)?.let { ViewModelProvider(this@MainActivity)[DjViewModel::class.java].onUsbDetached(it) }
@@ -216,6 +221,19 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
     val libraryCsvPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri: Uri? -> if (uri != null) vm.exportLibrary(context, uri, csv = true) }
+    val autoBackupPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            vm.chooseAutoBackupFolder(uri)
+        }
+    }
     val libraryImportPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? -> if (uri != null) vm.importLibrary(context, uri) }
@@ -572,6 +590,9 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             onImportLibrary = {
                 libraryImportPicker.launch(arrayOf("application/json", "text/*", "application/octet-stream"))
             },
+            autoBackupFolder = com.turntablet.dvs.data.AutoBackup.folderLabel(context, vm.autoBackupFolder),
+            autoBackupLast = vm.autoBackupLast,
+            onPickAutoBackup = { autoBackupPicker.launch(null) },
         )
     }
 }

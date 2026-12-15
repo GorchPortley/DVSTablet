@@ -148,7 +148,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 73 | [T-065](tickets/T-065-two-step-bar-grid.md) | Two-step grid: tap 1.1 then 2.1 | P1 | S | sonnet | tab | — | NEEDS-HW-TEST |
 | 74 | [T-066](tickets/T-066-sort-starts-at-selection.md) | Sort starts at the selected track | P1 | S | opus | tab | — | NEEDS-HW-TEST |
 | 75 | [T-067](tickets/T-067-dvs-record-cue-zones.md) | Needle-drop cue zones on the control record (REL) | P1 | M | opus | yes | — | NEEDS-HW-TEST |
-| 76 | [T-068](tickets/T-068-automatic-library-backup.md) | Automatic library backup | P1 | S | sonnet | tab | T-054 | TODO |
+| 76 | [T-068](tickets/T-068-automatic-library-backup.md) | Automatic library backup | P1 | S | sonnet | tab | T-054 | NEEDS-HW-TEST |
 | 77 | [T-069](tickets/T-069-played-history.md) | Played history and played markers | P2 | S | sonnet | tab | — | TODO |
 | 78 | [T-070](tickets/T-070-caiaq-stop-terminate.md) | App aborts when the Audio 8 stream stops after a USB error | P0 | S | opus | yes | — | NEEDS-HW-TEST |
 | 79 | [T-071](tickets/T-071-harmonic-key-matching.md) | Harmonic key matching in the library | P2 | S | sonnet | tab | — | NEEDS-HW-TEST |
