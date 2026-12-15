@@ -267,6 +267,12 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetCueZones(JN
     for (int i = 0; i < tt::Engine::kMaxDecks; i++) g_engine.deck(i).setCueZones(on == JNI_TRUE);
 }
 
+// T-072 hot cue quantize, one app-wide setting applied to every deck.
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetQuantize(JNIEnv*, jobject,
+                                                                              jboolean on) {
+    for (int i = 0; i < tt::Engine::kMaxDecks; i++) g_engine.deck(i).setQuantize(on == JNI_TRUE);
+}
+
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetInternalPitch(JNIEnv*, jobject,
                                                                                    jint deck,
                                                                                    jdouble p) {

@@ -1586,9 +1586,34 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- quantize (T-072) -----------------------------------------------
+
+    /** App-wide Q: cues and manual loops snap to the grid, cue triggers wait for the beat. */
+    var quantize by mutableStateOf(false)
+        private set
+
+    /** Named `enable...`: a `setQuantize` would clash with the property's setter. */
+    fun enableQuantize(on: Boolean) {
+        quantize = on
+        NativeEngine.nativeSetQuantize(on)
+        settings.putBool(Settings.QUANTIZE, on)
+    }
+
+    init {
+        if (settings.getBool(Settings.QUANTIZE, false)) enableQuantize(true)
+    }
+
+    /** [pos] on the nearest beat of the deck's grid with Q on; as is with Q off or no grid. */
+    private fun quantized(d: DeckUi, pos: Double): Double {
+        val t = d.track ?: return pos
+        if (!quantize || t.bpm <= 0.0) return pos
+        val beat = 60.0 / t.bpm
+        return t.firstBeat + Math.floor((pos - t.firstBeat) / beat + 0.5) * beat
+    }
+
     fun setCue(deckIndex: Int, index: Int) {
         val d = decks[deckIndex]
-        val pos = d.position
+        val pos = quantized(d, d.position)
         NativeEngine.nativeSetCue(deckIndex, index, pos)
         updateDeck(deckIndex) {
             it.copy(cues = it.cues.toMutableList().also { c -> c[index] = pos })
@@ -1649,7 +1674,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     var loopMarks by mutableStateOf(List(NUM_DECKS) { -1.0 })
 
     fun manualLoopIn(deckIndex: Int) {
-        loopMarks = loopMarks.toMutableList().also { it[deckIndex] = decks[deckIndex].position }
+        val d = decks[deckIndex]
+        loopMarks = loopMarks.toMutableList().also { it[deckIndex] = quantized(d, d.position) }
     }
 
     /** OUT closes the loop at the current position; while looping it exits. */
@@ -1657,8 +1683,12 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         val d = decks[deckIndex]
         if (d.loopEnabled) { NativeEngine.nativeClearLoop(deckIndex); return }
         val inPos = loopMarks[deckIndex]
-        if (inPos < 0 || d.position - inPos < 0.02) return
-        NativeEngine.nativeSetLoop(deckIndex, inPos, d.position)
+        var outPos = quantized(d, d.position)
+        // With Q on, an OUT that snaps back onto IN takes the next beat instead.
+        val bpm = d.track?.bpm ?: 0.0
+        if (quantize && bpm > 0.0 && inPos >= 0 && outPos <= inPos) outPos = inPos + 60.0 / bpm
+        if (inPos < 0 || outPos - inPos < 0.02) return
+        NativeEngine.nativeSetLoop(deckIndex, inPos, outPos)
     }
 
     fun autoLoop(deckIndex: Int, beats: Double) = NativeEngine.nativeAutoLoop(deckIndex, beats)

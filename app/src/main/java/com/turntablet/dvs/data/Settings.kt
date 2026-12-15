@@ -40,6 +40,7 @@ class Settings(context: Context) {
         const val ZOOM_SECONDS = "zoom_seconds"
         const val OUTPUT_INTERNAL_MIXER = "output_internal_mixer"
         const val CUE_ZONES = "cue_zones"
+        const val QUANTIZE = "quantize"
 
         fun inputPair(deck: Int) = "input_pair_$deck"
         fun outputPair(deck: Int) = "output_pair_$deck"

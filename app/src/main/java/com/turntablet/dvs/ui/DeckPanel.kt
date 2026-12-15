@@ -34,7 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.turntablet.dvs.DeckUi
+import com.turntablet.dvs.DjViewModel
 import com.turntablet.dvs.NativeEngine
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -379,7 +381,13 @@ fun DeckPanel(
         Spacer(Modifier.height(8.dp))
 
         // ---- hot cues ----
-        Text("CUES", color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("CUES", color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            // T-072 quantize. One app-wide setting; every deck shows it.
+            val vm: DjViewModel = viewModel()
+            Pill("Q", vm.quantize, accent) { vm.enableQuantize(!vm.quantize) }
+        }
         Spacer(Modifier.height(4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (i in 0 until 4) {
