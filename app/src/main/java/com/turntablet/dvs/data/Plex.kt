@@ -105,7 +105,7 @@ class PlexPrefs(context: Context) {
  * The slice of the Plex HTTP API this app needs, over plain HttpURLConnection
  * so the build gains no dependency. Every call blocks; keep it off the UI thread.
  */
-class PlexApi(private val clientId: String) {
+class PlexApi(private val clientId: String, private val thumbs: PlexThumbs? = null) {
 
     class HttpError(val code: Int) : IOException("HTTP $code")
 
@@ -325,6 +325,7 @@ class PlexApi(private val clientId: String) {
         val uriByKey = HashMap<String, String>()
         val byAlbum = HashMap<String, MutableList<String>>()
         val byArtist = HashMap<String, MutableList<String>>()
+        val thumbOf = HashMap<String, String>()
         for (s in sections) {
             paged(base, "/library/sections/$s/all?type=10", token, { done, total ->
                 progress("Plex: tracks $done" + if (total > 0) "/$total" else "")
@@ -336,6 +337,10 @@ class PlexApi(private val clientId: String) {
                 val albumKey = t.optString("parentRatingKey")
                 val artistKey = t.optString("grandparentRatingKey")
                 val uri = "plex://${server.id}/$key"
+                // The album's cover, falling back to the track's own then the artist's.
+                val thumb = t.optString("parentThumb").ifBlank { t.optString("thumb") }
+                    .ifBlank { t.optString("grandparentThumb") }
+                if (thumb.isNotBlank()) thumbOf[Scanner.cacheKey(uri)] = thumb
                 entries.add(
                     TrackEntry(
                         uri = uri,
@@ -406,6 +411,7 @@ class PlexApi(private val clientId: String) {
         }
 
         progress("Plex: saving ${entries.size} tracks...")
+        if (entries.isNotEmpty()) thumbs?.save(thumbOf)
         val sourceId = library.addSource("plex://${server.id}", server.name, Source.KIND_PLEX)
         // An empty listing is far more likely a fault than a wiped library.
         val counts = library.syncRemoteTracks(sourceId, entries, prune = entries.isNotEmpty())
@@ -416,6 +422,24 @@ class PlexApi(private val clientId: String) {
         library.replaceRemoteCrates(sourceId, Crate.KIND_PLEX_COLLECTION, toCrates(collections))
 
         return SyncResult(entries.size, counts.added, counts.removed, playlists.size, collections.size)
+    }
+
+    /**
+     * A small JPEG of [thumb] (a path from the server's own metadata), scaled
+     * by the server so little crosses the wire. Null on any failure.
+     */
+    fun photo(base: String, token: String, thumb: String, edge: Int = 256): ByteArray? {
+        val url = "$base/photo/:/transcode?width=$edge&height=$edge&minSize=1&upscale=0" +
+            "&url=" + java.net.URLEncoder.encode(thumb, "UTF-8")
+        val c = open(url, token, connectMs = 4000, readMs = 10000)
+        return try {
+            if (c.responseCode !in 200..299) null
+            else c.inputStream.use { it.readBytes() }.takeIf { it.isNotEmpty() && it.size < 4_000_000 }
+        } catch (e: IOException) {
+            null
+        } finally {
+            c.disconnect()
+        }
     }
 
     // ---- audio ------------------------------------------------------------
@@ -619,5 +643,47 @@ class PlexStore(context: Context) {
         val files = dir.listFiles() ?: return 0
         files.forEach { it.delete() }
         return files.count { !it.name.endsWith(".part") }
+    }
+}
+
+/**
+ * Which cover each Plex track uses, as the server's own thumb path, saved at
+ * sync time so art can be fetched later without re-reading the library. A
+ * plain file rather than a database column: nothing in the library changes.
+ */
+class PlexThumbs(context: Context) {
+    private val file = File(context.filesDir, "plexthumbs.tsv")
+
+    // Many tracks share an album, so the thumb strings are shared too.
+    @Volatile private var map: Map<String, String>? = null
+
+    fun save(m: Map<String, String>) {
+        val tmp = File(file.path + ".tmp")
+        tmp.bufferedWriter().use { w -> m.forEach { (k, v) -> w.write("$k\t$v\n") } }
+        file.delete()
+        tmp.renameTo(file)
+        map = null
+    }
+
+    /** The thumb path for a track's cache key, or null if it has none. */
+    fun thumbFor(key: String): String? = (map ?: load())[key]
+
+    @Synchronized
+    private fun load(): Map<String, String> {
+        map?.let { return it }
+        val m = HashMap<String, String>()
+        val shared = HashMap<String, String>()
+        runCatching {
+            file.bufferedReader().useLines { lines ->
+                for (l in lines) {
+                    val i = l.indexOf('\t')
+                    if (i <= 0) continue
+                    val v = l.substring(i + 1)
+                    m[l.substring(0, i)] = shared.getOrPut(v) { v }
+                }
+            }
+        }
+        map = m
+        return m
     }
 }

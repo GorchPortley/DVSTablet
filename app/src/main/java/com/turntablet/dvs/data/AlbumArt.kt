@@ -118,11 +118,94 @@ object AlbumArt {
      */
     fun load(cacheDir: File, key: String): ImageBitmap? {
         memory.get(key)?.let { return it }
-        val f = file(cacheDir, key)
-        if (!f.exists() || f.length() == 0L) return null
+        var f = file(cacheDir, key)
+        if (!f.exists() || f.length() == 0L) f = plexFile(cacheDir, key) ?: return null
         val img = runCatching { BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
             ?.asImageBitmap() ?: return null
         memory.put(key, img)
         return img
+    }
+
+    // ---- Plex covers ------------------------------------------------------
+
+    /** Supplies a Plex track's thumb path and the bytes behind it. Set by the view model. */
+    interface Remote {
+        fun thumbFor(key: String): String?
+        /** Blocking; null when the server cannot be reached. */
+        fun fetch(thumb: String): ByteArray?
+    }
+
+    @Volatile var remote: Remote? = null
+
+    private const val PLEX_CAP_BYTES = 100L * 1024 * 1024
+
+    /** Recent failures, so an offline scroll does not retry every row every frame. */
+    private val failedAt = HashMap<String, Long>()
+    private val fetchGate = java.util.concurrent.Semaphore(3)
+
+    private fun plexDir(cacheDir: File) = File(cacheDir, "plexart").apply { mkdirs() }
+
+    /**
+     * The cover file for a Plex track, fetched and stored once per album
+     * (the file is named for the thumb, not the track). Already-seen covers
+     * come straight from disk, so they survive being offline. Call off the
+     * main thread.
+     */
+    private fun plexFile(cacheDir: File, key: String): File? {
+        val r = remote ?: return null
+        val thumb = r.thumbFor(key) ?: return null
+        val f = File(plexDir(cacheDir), "${thumb.hashCode().toUInt().toString(16)}_${thumb.length}.art")
+        if (f.exists() && f.length() > 0) {
+            // Recency for the size cap; skip the write when it is already fresh.
+            if (System.currentTimeMillis() - f.lastModified() > 3_600_000L) f.setLastModified(System.currentTimeMillis())
+            return f
+        }
+        synchronized(failedAt) {
+            val t = failedAt[thumb]
+            if (t != null && System.currentTimeMillis() - t < 60_000L) return null
+        }
+        fetchGate.acquire()
+        try {
+            if (f.exists() && f.length() > 0) return f
+            val raw = runCatching { r.fetch(thumb) }.getOrNull()
+            val tmp = File(f.path + ".tmp")
+            val ok = raw != null && runCatching {
+                // Re-encode only if the server sent something larger than we keep.
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(raw, 0, raw!!.size, bounds)
+                if (bounds.outWidth <= 0) return@runCatching false
+                val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight) }
+                val bmp = BitmapFactory.decodeByteArray(raw, 0, raw.size, opts) ?: return@runCatching false
+                val scaled = scale(bmp)
+                tmp.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+                if (scaled !== bmp) bmp.recycle()
+                scaled.recycle()
+                tmp.renameTo(f)
+            }.getOrDefault(false)
+            if (!ok) {
+                runCatching { tmp.delete() }
+                synchronized(failedAt) {
+                    if (failedAt.size > 2000) failedAt.clear()
+                    failedAt[thumb] = System.currentTimeMillis()
+                }
+                return null
+            }
+            trimPlex(plexDir(cacheDir))
+            return f
+        } finally {
+            fetchGate.release()
+        }
+    }
+
+    /** Oldest-first eviction once the Plex cover folder passes its cap. */
+    private fun trimPlex(dir: File) {
+        val files = dir.listFiles() ?: return
+        var total = files.sumOf { it.length() }
+        if (total <= PLEX_CAP_BYTES) return
+        for (f in files.sortedBy { it.lastModified() }) {
+            if (total <= PLEX_CAP_BYTES * 9 / 10) break
+            total -= f.length()
+            f.delete()
+        }
     }
 }
