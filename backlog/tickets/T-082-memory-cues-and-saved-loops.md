@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | M | opus | medium | yes | — |
+| TODO | P2 | M | opus | medium | yes | T-083 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt` (new table, schema bump with an
 onUpgrade that only CREATEs), `data/RekordboxAnlz.kt`, `data/RekordboxImporter.kt`, `data/RekordboxAnlzWriter.kt`,
@@ -26,7 +26,7 @@ rekordbox stick are dropped on import, and an export can't carry them.
 1. **Model + storage:** per track, any number of memory points: `{time, loopEnd?, label, colour}`.
 2. **Import:** read memory cues and loops from PCO2 (fallback PCOB) on `+ REKORDBOX USB`; never overwrite
    existing user-made ones (merge by time).
-3. **Deck:** memory points drawn on both waveforms (thin white/coloured marks, loops as a shaded band),
+3. **Deck (a new MEMORY tab in the T-083 deck controls):** memory points drawn on both waveforms (thin white/coloured marks, loops as a shaded band),
    a MEMORY row or picker: tap to jump (cue to it; a loop arms and enables it), prev/next memory buttons
    (rekordbox CUE/LOOP CALL style), add/delete at the current position. Respect Q (T-072) and slip (T-073).
 4. **Export:** write them back as rekordbox does (PCOB type 0 in the `.DAT`, PCO2 type 0 in the `.EXT`),
