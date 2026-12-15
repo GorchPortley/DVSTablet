@@ -92,6 +92,12 @@ Builds go to the Dropbox root as `TurnTablet-<major.minor>.apk` (old ones kept).
    mutableStateOf(...)` — JVM signature clash, it has broken the build before.
 7. Before adding a JNI function, grep `jni_bridge.cpp` and `NativeEngine.kt`
    for the name — duplicates have broken the build before.
+8. `DjViewModel` init order: Kotlin initialises properties and `init {}` blocks
+   in source order. Any property a function called from an `init` block uses
+   (dispatchers, jobs, state) must be declared ABOVE that `init` block, or it
+   is null there and the app crashes on every launch (T-051, and again
+   2026-12-15 with `browseDispatcher`). When adding a property, check whether
+   anything reachable from an earlier `init` uses it.
 
 ## Testing reality
 - `tools/test.ps1` runs the JVM tests (parsers only so far). Most verification
