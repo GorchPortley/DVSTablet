@@ -627,7 +627,53 @@ class PlexStore(context: Context) {
     private val dir = File(context.getExternalFilesDir(null) ?: context.filesDir, "plex")
         .apply { mkdirs() }
 
-    fun file(t: TrackEntry) = File(dir, "${t.key}.${PlexApi.extension(t.remote)}")
+    fun file(t: TrackEntry) = File(dir, "${t.key}.${extensionOf(t)}")
+
+    /**
+     * Streams the original at [from] (a stick's file) into this store as [dest],
+     * via a .part file renamed when whole and synced to disk. Nothing is read
+     * into memory beyond one buffer and nothing is ever written to [from].
+     * [onProgress] gets bytes copied so far; false if [isCancelled] stopped it.
+     */
+    fun copyIn(
+        context: Context,
+        from: android.net.Uri,
+        dest: File,
+        isCancelled: () -> Boolean,
+        onProgress: (Long) -> Unit = {},
+    ): Boolean {
+        val part = File(dest.path + ".part")
+        var ok = false
+        try {
+            val input = context.contentResolver.openInputStream(from)
+                ?: throw IOException("cannot read ${from.lastPathSegment}")
+            input.use { i ->
+                java.io.FileOutputStream(part).use { o ->
+                    val buf = ByteArray(256 * 1024)
+                    var total = 0L
+                    while (true) {
+                        if (isCancelled()) return false
+                        val n = i.read(buf)
+                        if (n < 0) break
+                        o.write(buf, 0, n)
+                        total += n
+                        onProgress(total)
+                    }
+                    o.flush()
+                    o.fd.sync()
+                }
+            }
+            ok = part.renameTo(dest)
+            return ok
+        } finally {
+            if (!ok) part.delete()
+        }
+    }
+
+    /** Size of a stick file without reading it; 0 if unknown. */
+    fun sizeOf(context: Context, uri: android.net.Uri): Long = runCatching {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length.coerceAtLeast(0L) } ?: 0L
+    }.getOrDefault(0L)
 
     private fun kept(): List<File> =
         dir.listFiles()?.filter { !it.name.endsWith(".part") && it.length() > 0 } ?: emptyList()
@@ -643,6 +689,13 @@ class PlexStore(context: Context) {
         val files = dir.listFiles() ?: return 0
         files.forEach { it.delete() }
         return files.count { !it.name.endsWith(".part") }
+    }
+
+    companion object {
+        /** File extension for the kept copy: the part key's for Plex, the file name's for a stick's. */
+        fun extensionOf(t: TrackEntry): String =
+            if (t.isPlex) PlexApi.extension(t.remote)
+            else PlexApi.extension(runCatching { java.net.URLDecoder.decode(t.uri.replace("+", "%2B"), "UTF-8") }.getOrDefault(t.uri))
     }
 }
 
