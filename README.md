@@ -211,14 +211,18 @@ control signal look broken:
   normalises against the level the decoder has already settled on
   (`refLevel_`), with the boost capped so a dead input still draws small.
 
-There is now a per-deck **input trim** (0 to +30 dB) in Setup, since the
+There is now a per-deck **input trim** (-24 to +30 dB, 1 dB steps; T-087
+added the attenuation side for hot phono preamps / line-level input) in Setup, since the
 Audio 8 DJ has no input gain of its own. Be clear about what it can and
 cannot do: it is digital, so it lifts signal and noise together and
 **cannot improve signal-to-noise**. It helps only where something
 downstream has a fixed absolute threshold - the decoder's zero-crossing
 `threshold_` is `128 << 16`, about -48 dBFS - so it is worth reaching for
 with a genuinely quiet cartridge, and does nothing for a signal already
-well above that.
+well above that. Negative values are for **level**, not noise: they shrink
+a too-big scope ring but cannot undo clipping in the interface's converter
+(turn the source down or switch LINE / PHONO). "Digital input trim as an SNR
+fix" stays settled as no help.
 
 Measured condition of the control signal on this rig, for reference:
 

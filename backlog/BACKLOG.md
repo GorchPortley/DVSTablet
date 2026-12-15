@@ -172,7 +172,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 92 | [T-084](tickets/T-084-mix-view-finish.md) | Mix view finish: tab spacing, eject, record clip | P1 | S | sonnet | tab | T-083 | TODO |
 | 93 | [T-085](tickets/T-085-background-memory-leak.md) | Remaining background memory leak (heap dump) | P0 | M | opus | tab | T-080 | TODO |
 | 94 | [T-086](tickets/T-086-library-tags-and-crates.md) | Library tag list, all tags in sort, file from a crate | P1 | S | sonnet | tab | — | TODO |
-| 95 | [T-087](tickets/T-087-input-attenuation.md) | Input attenuation | P2 | S | sonnet | yes | — | TODO |
+| 95 | [T-087](tickets/T-087-input-attenuation.md) | Input attenuation | P2 | S | sonnet | yes | — | NEEDS-HW-TEST |
 | 96 | [T-088](tickets/T-088-plex-album-art.md) | Plex album art | P2 | S | sonnet | tab | — | TODO |
 | 97 | [T-089](tickets/T-089-usb-keep-offline.md) | Keep offline for rekordbox-USB tracks | P1 | M | sonnet | tab | T-086 | TODO |
 

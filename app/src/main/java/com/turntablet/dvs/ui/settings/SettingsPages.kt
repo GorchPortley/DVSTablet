@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -184,18 +185,29 @@ internal fun DecksPage(
     SettingsRow("Phono-level input", "Turn on when the turntables are wired straight in with no preamp.") {
         SettingsToggle(phono) { onPhonoChange(it) }
     }
-    val trims = listOf(0, 6, 12, 18, 24, 30)
+    // T-087: -24..+30 dB in 1 dB steps. Digital, so it cannot undo clipping in the interface's converter.
     for (d in 0 until 2) {
+        val db = inputGainDb.getOrElse(d) { 0 }
         SettingsRow(
-            "Deck ${d + 1} timecode boost",
-            if (d == 0) "Lifts a quiet cartridge. Aim for about -12 dB on the deck while the record plays." else "",
+            "Deck ${d + 1} timecode level",
+            if (d == 0) {
+                "Boosts a quiet cartridge or attenuates a hot one (-24 to +30 dB). Aim for about -12 dB on the deck while the record plays. " +
+                    "Turning it down here cannot fix a clipped (flattened) scope ring: that happens in the interface's converter, so turn the input down at the source or switch LINE / PHONO."
+            } else "",
             labelColor = Palette.deck(d),
         ) {
-            Segmented(
-                trims.map { if (it == 0) "0" else "+$it" },
-                trims.indexOf(inputGainDb.getOrElse(d) { 0 }),
-                mono = true,
-            ) { onInputGainDb(d, trims[it]) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SettingsButton("-", enabled = db > -24) { onInputGainDb(d, db - 1) }
+                Text(
+                    (if (db > 0) "+$db" else "$db") + " dB",
+                    color = Palette.Text,
+                    fontSize = 13.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.width(64.dp),
+                    textAlign = TextAlign.Center,
+                )
+                SettingsButton("+", enabled = db < 30) { onInputGainDb(d, db + 1) }
+            }
         }
     }
 
