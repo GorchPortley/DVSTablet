@@ -69,9 +69,16 @@ import com.turntablet.dvs.ui.LibraryPane
 import com.turntablet.dvs.ui.MixerPanel
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        ViewModelProvider(this)[DjViewModel::class.java].onUiStarted()
+    }
+
     override fun onStop() {
         super.onStop()
-        ViewModelProvider(this)[DjViewModel::class.java].autoBackupOnStop()
+        val vm = ViewModelProvider(this)[DjViewModel::class.java]
+        vm.onUiStopped()
+        vm.autoBackupOnStop()
     }
 
     private val usbDetachReceiver = object : BroadcastReceiver() {

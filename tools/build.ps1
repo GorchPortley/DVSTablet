@@ -38,6 +38,15 @@ if ($exitCode -eq 0) {
         $sizeMb = [math]::Round((Get-Item $apkPath).Length / 1MB, 2)
         Write-Output "APK: $apkPath ($sizeMb MB)"
     }
+    # T-080: keep the R8 mapping per commit so crash traces can be retraced (tools/retrace.ps1).
+    $mapping = "$projectDir\app\build\outputs\mapping\release\mapping.txt"
+    if ($Variant -eq 'release' -and (Test-Path $mapping)) {
+        $commit = (& git -C $projectDir rev-parse --short HEAD 2>$null)
+        if ($commit) {
+            New-Item -ItemType Directory -Force "$projectDir\dist" | Out-Null
+            Copy-Item $mapping "$projectDir\dist\mapping-$commit.txt" -Force
+        }
+    }
 }
 
 exit $exitCode
