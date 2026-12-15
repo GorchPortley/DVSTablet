@@ -65,7 +65,7 @@ import com.turntablet.dvs.ui.ScrollingWaveform
 import com.turntablet.dvs.ui.SetupSheet
 import com.turntablet.dvs.ui.TurnTabletTheme
 import com.turntablet.dvs.ui.formatTime
-import com.turntablet.dvs.ui.LibraryPane
+import com.turntablet.dvs.ui.library.LibraryPane
 import com.turntablet.dvs.ui.MixerPanel
 
 class MainActivity : ComponentActivity() {
@@ -442,6 +442,9 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 playedIds = vm.playedIds,
                 historyTimes = vm.historyTimes,
                 onNewSession = vm::newHistorySession,
+                onBackupLibrary = {
+                    libraryExportPicker.launch("turntablet-library-${java.time.LocalDate.now()}.json")
+                },
                 keyCamelot = vm.keyCamelot,
                 onToggleKeyFormat = vm::toggleKeyFormat,
                 onPreview = { vm.preview(it) },
