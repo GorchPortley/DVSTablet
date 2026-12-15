@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -213,6 +214,8 @@ fun SortScreen(vm: DjViewModel) {
                     val current = track?.tags?.split(' ')?.filter { it.isNotEmpty() }.orEmpty()
                     // The top tags, plus anything already on this track.
                     val shown = (vm.quickTags + current).distinct()
+                    var moreOpen by remember { mutableStateOf(false) }
+                    var moreFilter by remember { mutableStateOf("") }
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -265,6 +268,62 @@ fun SortScreen(vm: DjViewModel) {
                             }
                             Spacer(Modifier.width(4.dp))
                             SortButton("ADD", Modifier.width(60.dp).height(40.dp)) { add() }
+                            Spacer(Modifier.width(4.dp))
+                            SortButton(
+                                if (moreOpen) "LESS" else "MORE (${vm.allTags.size})",
+                                Modifier.width(if (moreOpen) 64.dp else 96.dp).height(40.dp),
+                                accent = moreOpen,
+                            ) { moreOpen = !moreOpen }
+                        }
+                    }
+                    // Every tag in the library (T-086): scrollable, filterable, tap to apply or remove.
+                    if (moreOpen) {
+                        Spacer(Modifier.height(6.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth().height(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Palette.Panel)
+                                .border(1.dp, Palette.Border, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp),
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            BasicTextField(
+                                value = moreFilter,
+                                onValueChange = { moreFilter = it },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                                textStyle = TextStyle(color = Palette.Text, fontSize = 14.sp),
+                                cursorBrush = SolidColor(Palette.Accent),
+                                modifier = Modifier.fillMaxWidth(),
+                                decorationBox = { inner ->
+                                    if (moreFilter.isEmpty()) Text("Filter tags", color = Palette.TextDim, fontSize = 13.sp)
+                                    inner()
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        val f = moreFilter.trim().lowercase().removePrefix("#")
+                        val listed = vm.allTags.filter { f.isEmpty() || f in it.tag }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 190.dp).verticalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            listed.forEach { tc ->
+                                val on = tc.tag in current
+                                Text(
+                                    "${tc.tag} ${tc.count}", color = Palette.Text, fontSize = 14.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (on) Palette.Accent.copy(alpha = 0.35f) else Palette.Panel)
+                                        .border(2.dp, if (on) Palette.Accent else Palette.Border, RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            vm.sortTags((if (on) current - tc.tag else current + tc.tag).joinToString(" "))
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
