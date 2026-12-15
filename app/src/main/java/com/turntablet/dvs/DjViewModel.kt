@@ -988,10 +988,18 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var browseJob: Job? = null
 
+    /**
+     * T-085: one library query at a time. cancel() cannot stop a running
+     * query, so on plain Dispatchers.IO repeated calls stacked up whole
+     * 12k-row queries in parallel (up to 64 threads); both OOMs died inside
+     * an already-cancelled one. Here a cancelled job still waiting never runs.
+     */
+    private val browseDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     fun refreshLibrary(debounceMs: Long = 0) {
         saveLibraryState()
         browseJob?.cancel()
-        browseJob =viewModelScope.launch(Dispatchers.IO) {
+        browseJob =viewModelScope.launch(browseDispatcher) {
             if (debounceMs > 0) delay(debounceMs)
             val f = facet
             val d = drill
