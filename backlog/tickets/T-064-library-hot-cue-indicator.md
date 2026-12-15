@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P1 | S | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
 `app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt`, `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`,
@@ -29,8 +29,13 @@
 - [ ] Tracks with cues show the count; tracks without show nothing.
 - [ ] `cue:n` lists only tracks without cues; combines with other words.
 - [ ] Setting a cue on a deck updates the library row.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Browse a crate: tracks with hot cues show a count in the CUES column.
 2. Search `cue:n`: only tracks with no cues. Set a cue on one: it leaves the results on refresh.
+
+## Implementation notes (2026-12-14, Sonnet 5.5)
+- Files changed: data/Library.kt, ui/LibraryPane.kt, DjViewModel.kt (MainActivity untouched).
+- Build: BUILD SUCCESSFUL; tools/test.ps1 70 run, 0 failed.
+- Deviations from the ticket: none. cue_count is a correlated subquery in browse() only (other queries give 0); `cue:y`/`cue:n` use EXISTS; in-memory row updated after setCue/clearCue.
