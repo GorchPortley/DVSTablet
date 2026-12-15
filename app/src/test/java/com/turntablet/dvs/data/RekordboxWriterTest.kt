@@ -231,8 +231,9 @@ class RekordboxWriterTest {
 
         val fromDat = RekordboxAnlz.parse(dat)
         assertEquals(beats.size, fromDat.beats.size)
-        assertEquals(listOf(1, 3, 8), fromDat.cues.map { it.hotCue })
-        assertEquals(listOf(0.5, 64.123, 200.0), fromDat.cues.map { it.time })
+        // Like rekordbox: only hot cues A-C live in the .DAT; D-H are in the .EXT.
+        assertEquals(listOf(1, 3), fromDat.cues.map { it.hotCue }.sorted())
+        assertEquals(listOf(0.5, 64.123), fromDat.cues.map { it.time }.sorted())
         assertTrue(fromDat.cues.all { it.loopEnd == null })
 
         val fromExt = RekordboxAnlz.parse(ext)
@@ -259,7 +260,7 @@ class RekordboxWriterTest {
         assertEquals(Pair(0x14, 0x14 + 400), d["PWAV"]!!.let { it.second to it.third })
         assertEquals(Pair(0x14, 0x14 + 100), d["PWV2"]!!.let { it.second to it.third })
         val e = sections(ext).associateBy { it.first }
-        assertEquals(listOf("PPTH", "PWV3", "PWV5", "PCO2", "PCO2"), sections(ext).map { it.first })
+        assertEquals(listOf("PPTH", "PWV3", "PCOB", "PCOB", "PCO2", "PCO2", "PWV5"), sections(ext).map { it.first })
         assertEquals(Pair(0x18, 0x18 + 1500), e["PWV3"]!!.let { it.second to it.third })
         assertEquals(Pair(0x18, 0x18 + 3000), e["PWV5"]!!.let { it.second to it.third })
         // No analysis: no waveform sections, but the cue lists are still there.

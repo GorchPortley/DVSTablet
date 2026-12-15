@@ -92,15 +92,21 @@ object RekordboxAnlzWriter {
         o.u4(if (hot) 1 else 0)
         o.u2(0)
         o.u2(cues.size)
-        o.u4(if (hot) 0 else cues.size)
+        // rekordbox writes 0xffffffff here for hot cue lists and empty lists.
+        o.u4(if (hot || cues.isEmpty()) -1 else cues.size)
         for ((i, c) in cues.withIndex()) {
             o.tag("PCPT"); o.u4(0x1c); o.u4(0x38)
             o.u4(if (hot) c.hotCue else 0)
             o.u4(0)                                   // status: not an active loop
             o.u4(0x00010000)              // as rekordbox writes (was 0x00100000: cues ignored)
-            // The entries form a doubly linked list: previous, next, 0xffff at the ends.
-            o.u2(if (i == 0) 0xffff else i - 1)
-            o.u2(if (i == cues.size - 1) 0xffff else i + 1)
+            if (hot) {
+                // rekordbox: hot cues are not linked, both order words 0xffff.
+                o.u2(0xffff); o.u2(0xffff)
+            } else {
+                // Memory cues form a doubly linked list: previous, next, 0xffff at the ends.
+                o.u2(if (i == 0) 0xffff else i - 1)
+                o.u2(if (i == cues.size - 1) 0xffff else i + 1)
+            }
             o.u1(1)                                   // a point, not a loop
             o.u1(0); o.u2(0x03e8)
             o.u4(ms(c.time))
@@ -278,7 +284,9 @@ object RekordboxAnlzWriter {
             s.add(preview("PWAV", waveform, d, 400))
             s.add(preview("PWV2", waveform, d, 100))
         }
-        s.add(pcob(true, cues.sortedBy { it.hotCue }))
+        // rekordbox keeps only hot cues A-C in the .DAT (the nexus-1 limit),
+        // highest first; D-H go into a second PCOB in the .EXT.
+        s.add(pcob(true, cues.filter { it.hotCue in 1..3 }.sortedByDescending { it.hotCue }))
         s.add(pcob(false, emptyList()))
         return file(s)
     }
@@ -290,14 +298,18 @@ object RekordboxAnlzWriter {
         waveform: Waveform? = null,
         duration: Double = 0.0,
     ): ByteArray {
+        // Tag order as rekordbox 6 writes it: PWV3, PCOB x2, PCO2 x2, then PWV5.
+        // rekordbox reads hot cues D-H from this PCOB; without it a stick
+        // showed only A-C (2026-12-15, compared with a rekordbox 8-cue export).
         val s = arrayListOf(ppth(audioPath))
         val d = waveDuration(waveform, duration)
-        if (waveform != null && waveform.bucketCount > 0 && d > 0) {
-            s.add(pwv3(waveform, d))
-            s.add(pwv5(waveform, d))
-        }
-        s.add(pco2(true, cues.sortedBy { it.hotCue }))
+        val hasWave = waveform != null && waveform.bucketCount > 0 && d > 0
+        if (hasWave) s.add(pwv3(waveform!!, d))
+        s.add(pcob(true, cues.filter { it.hotCue in 4..8 }.sortedByDescending { it.hotCue }))
+        s.add(pcob(false, emptyList()))
+        s.add(pco2(true, cues.sortedByDescending { it.hotCue }))
         s.add(pco2(false, emptyList()))
+        if (hasWave) s.add(pwv5(waveform!!, d))
         return file(s)
     }
 }
