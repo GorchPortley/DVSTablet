@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | opus | medium | tab | — |
+| NEEDS-HW-TEST | P1 | M | opus | medium | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/Theme.kt` and every `ui/*.kt` +
 `MainActivity.kt` for colour references only, `app/src/main/java/com/turntablet/dvs/data/Settings.kt`,
@@ -38,7 +38,30 @@ additional light mode)."
 ## Acceptance
 - [ ] Every screen (mix, library, sort, Setup, Plex, mixer, record bar) in both themes: no blue-black left, all text readable.
 - [ ] Switching theme is instant and survives a restart.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. The app opens in warm black. Setup -> Appearance -> Light: everything turns light at once, waveforms still readable. Back to warm dark.
+
+## Implementation notes (2026-12-14, Opus 5.5)
+- Files changed: `ui/Theme.kt` (ThemeColors class, WarmDark/WarmLight, theme-backed `Palette`,
+  `TurnTabletTheme(appearance)` sets Material scheme, window background, bar colours + light-bar
+  flags), `data/Settings.kt` (APPEARANCE), `DjViewModel.kt` (`appearance` + `chooseAppearance`),
+  `MainActivity.kt`, `ui/SetupSheet.kt` (Appearance section), `ui/Visuals.kt`, `ui/LibraryPane.kt`,
+  `ui/SortScreen.kt`, `ui/DeckPanel.kt`, `ui/MixerPanel.kt`, `ui/RecordBar.kt` (colour refs only),
+  `res/values/themes.xml`, `README.md`.
+- Roles: Background, Panel (=Surface), PanelHigh (=SurfaceVariant), Border, Divider, Text, TextDim,
+  Accent, OnAccent, Warn, Danger, Selection, Played, Playhead, PlayheadHalo, MeterOk/Hot/Clip,
+  DeckColors, BandLow/Mid/High, CueColors, CrateColors. Existing names unchanged.
+- Accent stays green: amber would collide with deck 1 (orange) and Warn.
+- Contrast (WCAG, on Background / Panel / PanelHigh):
+  - Warm dark: Text 16.3/15.2/13.8, TextDim 7.0/6.6/5.9, Accent 10.6/9.9/9.0, Warn 10.4/9.7/8.7,
+    Danger 6.6/6.1/5.5, decks >= 4.9 on PanelHigh; on Selection: Text 12.4, TextDim 5.3.
+  - Light: Text 15.6/17.3/14.2, TextDim 6.2/6.9/5.6, Accent 5.6/6.2/5.1, Warn 5.6/6.2/5.1,
+    Danger 5.3/5.9/4.8, decks >= 4.6 on PanelHigh; on Selection: Text 14.2, TextDim 5.6, Accent 5.1.
+  - OnAccent on deck/accent fills >= 5.6 in both. Waveform bands >= 3.9:1, cue colours >= 3.6:1 on
+    PanelHigh (graphics, 3:1 target). Dark cue 7/8 lightened (#B34DD0, #E0306E) to clear 3:1.
+- Overview bitmap cache reads `Palette.theme` in the cache scope, so it re-renders on a theme change.
+- Build: BUILD SUCCESSFUL; tests 77 run, 0 failed.
+- Deviations from the ticket: band, cue and crate colours are per-theme (light variants darkened)
+  rather than fixed, because the dark-theme yellows/whites are unreadable on off-white.

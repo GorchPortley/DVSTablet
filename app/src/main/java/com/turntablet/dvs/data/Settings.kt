@@ -47,6 +47,8 @@ class Settings(context: Context) {
         const val REC_PAIR = "rec_pair"
         /** T-074 MT quality: true = Light (WSOLA), false = High (Signalsmith, default). */
         const val KEY_LOCK_LIGHT = "key_lock_light"
+        /** T-076 Appearance: 0 = warm dark (default), 1 = light, 2 = follow system. */
+        const val APPEARANCE = "appearance"
 
         fun inputPair(deck: Int) = "input_pair_$deck"
         fun outputPair(deck: Int) = "output_pair_$deck"

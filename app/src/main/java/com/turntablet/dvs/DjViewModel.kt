@@ -172,6 +172,16 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         settings.putBool(Settings.KEY_LOCK_LIGHT, keyLockLight)
     }
 
+    /** T-076 Appearance (ui.APPEARANCE_*): warm dark (default), light, or follow system. Saved. */
+    var appearance by mutableStateOf(settings.getInt(Settings.APPEARANCE, 0))
+        private set
+
+    /** Named `choose...`: a `setAppearance` would clash with the property's setter. */
+    fun chooseAppearance(mode: Int) {
+        appearance = mode
+        settings.putInt(Settings.APPEARANCE, mode)
+    }
+
     init {
         keyLockDecks.forEachIndexed { i, on -> if (on) NativeEngine.nativeSetKeyLock(i, true) }
         if (keyLockLight) NativeEngine.nativeSetKeyLockQuality(1)

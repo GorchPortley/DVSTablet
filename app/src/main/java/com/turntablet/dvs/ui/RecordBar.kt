@@ -125,7 +125,7 @@ private fun LevelMeter(peak: Float) {
             Modifier
                 .fillMaxHeight()
                 .width(36.dp * frac)
-                .background(if (peak >= 1f) Palette.Danger else Palette.Accent),
+                .background(if (peak >= 1f) Palette.MeterClip else Palette.MeterOk),
         )
     }
 }

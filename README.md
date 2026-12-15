@@ -722,6 +722,11 @@ untested.
 6. **+ FOLDER** in the library to point at your music, then **ANALYSE**
    to build waveforms and beat grids.
 
+**Appearance** (in SETUP): *Warm dark* (the default, warm black with no blue
+cast), *Light* (warm off-white) or *Follow system*. It applies at once and is
+remembered. Every colour comes from named roles in `ui/Theme.kt`; text roles
+meet WCAG AA (4.5:1) on every surface in both themes.
+
 ## Using it
 
 - **ABS** — absolute mode. Needle position maps to track position; drop
