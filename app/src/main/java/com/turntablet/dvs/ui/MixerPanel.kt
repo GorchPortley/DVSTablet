@@ -63,7 +63,8 @@ fun MixerPanel(vm: DjViewModel, modifier: Modifier = Modifier) {
         while (isActive) {
             vm.mixerTakePeaks(raw)
             // Instant attack, ~0.3 s fall.
-            meters = meters.mapIndexed { i, old -> maxOf(raw[i], old * 0.8f) }
+            // T-080: no state writes while stopped (they pile up unrecomposed).
+            if (vm.uiStarted) meters = meters.mapIndexed { i, old -> maxOf(raw[i], old * 0.8f) }
             delay(50)
         }
     }

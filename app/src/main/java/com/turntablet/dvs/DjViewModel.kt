@@ -586,14 +586,29 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     private var deviceCheckTick = 0
 
+    /**
+     * T-080: false while the activity is stopped (backgrounded, screen off).
+     * Compose's frame clock is paused then, and every poll-tick state write
+     * was retained until the next frame: ~13 MB of Java heap per 20 s, an
+     * OutOfMemoryError after ~15-30 min left idle. Played-time and key
+     * tracking keep running; only the display state stops being written.
+     */
+    var uiStarted = true
+        private set
+
+    fun onUiStarted() { uiStarted = true }
+    fun onUiStopped() { uiStarted = false }
+
     private fun startPolling() {
         pollJob?.cancel()
         pollJob = viewModelScope.launch {
             while (true) {
                 NativeEngine.nativeGetPreviewState(previewBuf)
-                previewPosition = previewBuf[NativeEngine.PV_POSITION]
-                previewDuration = previewBuf[NativeEngine.PV_DURATION]
-                previewPlaying = previewBuf[NativeEngine.PV_PLAYING] != 0.0
+                if (uiStarted) {
+                    previewPosition = previewBuf[NativeEngine.PV_POSITION]
+                    previewDuration = previewBuf[NativeEngine.PV_DURATION]
+                    previewPlaying = previewBuf[NativeEngine.PV_PLAYING] != 0.0
+                }
 
                 val updated = decks.mapIndexed { i, d ->
                     NativeEngine.nativeGetDeckState(i, stateBuf)
@@ -620,7 +635,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                         slipPosition = stateBuf[NativeEngine.ST_SLIP_POS],
                     ).also { noteZoneJump(i) }
                 }
-                decks = updated
+                if (uiStarted) decks = updated
                 updateKeyReference(updated)
                 updatePlayed(updated)
                 if (++deviceCheckTick >= 30) { // about once a second
