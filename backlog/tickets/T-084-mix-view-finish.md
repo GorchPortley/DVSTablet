@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | tab | T-083 |
+| NEEDS-HW-TEST | P1 | S | sonnet | low | tab | T-083 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/DeckPanel.kt`, `ui/RecordBar.kt`,
 `MainActivity.kt` (wiring only), `DjViewModel.kt` (UI state only).
@@ -27,8 +27,22 @@
 - [ ] Visible gap between tab bar and controls on every tab; blocks do not jump between tabs.
 - [ ] EJECT clears a deck; a playing deck needs the confirm.
 - [ ] Record meter turns the clip colour and latches on a clipped peak.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Load a track, EJECT: the deck empties. On a playing deck one tap does nothing harmful; the confirm ejects.
 2. Record with the gain too hot: the meter turns red and CLIP stays lit until tapped.
+
+## Implementation notes (2026-12-15, Sonnet 5.5)
+- Files changed: MainActivity.kt (BatteryMeter in top bar), ui/DeckPanel.kt (tab row 72 dp tall with 10 dp top / 6 dp bottom padding so controls stay 56 dp; EJECT pill in StackedHeader, two-tap "SURE?" for 3 s when INT is playing or a vinyl-mode deck has signal above -50 dB), ui/RecordBar.kt (meter MeterOk/MeterHot above -6 dBFS/MeterClip at -0.1 dBFS with 1.5 s peak hold; CLIP latch cleared by tap).
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none. "Vinyl moving" is approximated by signalDb > -50 in ABS/REL.
+
+## Battery meter (added 2026-12-15)
+Top bar, visible everywhere: percentage, a small battery glyph and a charging bolt when plugged in. Read from the sticky
+ACTION_BATTERY_CHANGED broadcast (null-receiver registration for the initial value, then a receiver only while the activity is
+started); no polling, nothing in the deck poll. Colour: TextDim normal, Warn under 20%, Danger under 10% when not charging.
+Implemented as `BatteryMeter()` in ui/RecordBar.kt, placed in the top bar in MainActivity.kt (right of the REC area).
+- [ ] The top bar shows the battery % with glyph in mix, library and settings; a bolt appears when charging.
+
+Hardware test (Adrian): The top bar shows the battery % in mix, library and settings; plug in the charger: a bolt appears.
