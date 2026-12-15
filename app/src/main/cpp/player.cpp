@@ -73,7 +73,13 @@ void Player::syncToTimecode() {
 
     pitch_ = timecoder_->pitch();
 
-    if (timecode == -1 || mode_ == DeckMode::Relative) {
+    // With cue zones on, Relative mode still tracks the needle so that a
+    // drop can be detected; followNeedle() keeps it off the track.
+    const bool zones =
+        mode_ == DeckMode::Relative && cueZones_.load(std::memory_order_relaxed);
+    if (!zones) zoneArmed_ = false;
+
+    if (timecode == -1 || (mode_ == DeckMode::Relative && !zones)) {
         // Relative mode deliberately throws away absolute position, so a
         // needle drop does not move the track - only speed is followed.
         haveTarget_ = false;
@@ -85,7 +91,7 @@ void Player::syncToTimecode() {
     }
 }
 
-void Player::retarget() {
+bool Player::retarget() {
     const double diff = position_ - targetPosition_;
     lastDifference_ = diff;
 
@@ -93,6 +99,7 @@ void Player::retarget() {
         // Too far out to nudge - the needle was moved. Jump.
         position_ = targetPosition_;
         syncPitch_ = 1.0;
+        return true;
     } else if (std::fabs(pitch_) > kSyncPitch) {
         // Bend the pitch slightly so we converge on the true position
         // over kSyncTime seconds rather than jumping audibly.
@@ -100,6 +107,30 @@ void Player::retarget() {
         // Near a direction change the denominator can pass through zero;
         // normal tracking stays well inside this range.
         syncPitch_ = std::clamp(syncPitch_, -kMaxSyncPitch, kMaxSyncPitch);
+    }
+    return false;
+}
+
+void Player::followNeedle() {
+    // The needle-drop detector is retarget()'s skip; this only decides
+    // what a jump does to the track.
+    const double from = position_;
+    if (!retarget()) {
+        zoneArmed_ = true;
+        return;
+    }
+    const double jump = position_ - from;
+    const int zone = zoneArmed_ ? cueZoneForDrop(jump, position_) : -1;
+    zoneArmed_ = true;
+
+    if (zone >= 0 && cues_[zone] >= 0.0) {
+        cueTo(cues_[zone]);
+        lastZone_.store(zone, std::memory_order_relaxed);
+        zoneJumps_.fetch_add(1, std::memory_order_release);
+    } else {
+        // Plain REL: move the mapping with the needle, so the track
+        // carries on from where it was.
+        offset_ += jump;
     }
 }
 
@@ -169,11 +200,17 @@ void Player::collect(float* out, unsigned frames) {
         pitch_ = playing_ ? internalPitch_ : 0.0;
         syncPitch_ = 1.0;
         haveTarget_ = false;
+        zoneArmed_ = false;
     } else {
         syncToTimecode();
 
         if (haveTarget_) {
-            retarget();
+            // haveTarget_ in Relative mode means cue zones are on.
+            if (mode_ == DeckMode::Relative) {
+                followNeedle();
+            } else {
+                retarget();
+            }
             haveTarget_ = false;
         } else {
             // With nothing to aim at, let the correction decay back to
@@ -357,6 +394,9 @@ DeckState Player::snapshot() const {
     s.loopIn = loopIn_;
     s.loopOut = loopOut_;
     s.mode = static_cast<int>(mode_);
+    s.cueZones = mode_ == DeckMode::Relative && cueZones_.load(std::memory_order_relaxed);
+    s.zoneJumps = zoneJumps_.load(std::memory_order_acquire);
+    s.lastZone = lastZone_.load(std::memory_order_relaxed);
     return s;
 }
 

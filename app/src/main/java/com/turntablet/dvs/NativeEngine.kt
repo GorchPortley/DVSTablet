@@ -26,7 +26,10 @@ object NativeEngine {
     const val ST_MODE = 11
     const val ST_PLAYING = 12
     const val ST_INT_PITCH = 13
-    const val ST_SIZE = 14
+    const val ST_ZONES = 14
+    const val ST_ZONE_JUMPS = 15
+    const val ST_ZONE_LAST = 16
+    const val ST_SIZE = 17
 
     external fun probe(): Int
 
@@ -98,6 +101,8 @@ object NativeEngine {
     external fun nativeUnloadTrack(deck: Int)
 
     external fun nativeSetMode(deck: Int, mode: Int)
+    /** T-067: needle-drop cue zones in REL mode, for every deck. */
+    external fun nativeSetCueZones(on: Boolean)
     external fun nativeSetInternalPitch(deck: Int, p: Double)
     external fun nativeCueTo(deck: Int, seconds: Double)
     external fun nativeSetCue(deck: Int, index: Int, seconds: Double)

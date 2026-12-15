@@ -270,7 +270,23 @@ fun DeckPanel(
                 statusText = "NO SIGNAL"; statusColor = Palette.Danger
             }
         }
-        Text(statusText, color = statusColor, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(statusText, color = statusColor, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+            if (deck.cueZones) {
+                // T-067: needle drops into minutes 1-8 play hot cues 1-8.
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "ZONES",
+                    color = Color.Black,
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(accent)
+                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                )
+            }
+        }
 
         if (deck.loading) {
             Spacer(Modifier.height(4.dp))

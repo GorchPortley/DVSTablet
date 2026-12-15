@@ -376,6 +376,35 @@ the offset is re-derived from timecode every block - the row labels itself
 107.67 BPM, +16 beats moved 0:00 to 0:09 and back again, which is the
 8.92 s those beats are worth.
 
+### Cue zones (needle drop to hot cue, REL)
+
+Setup → **Cue zones (REL)**, Off by default. With it on, a deck in REL treats
+the first 8 minutes of the control record as 8 one-minute zones: dropping the
+needle into minute N (between the N-1 and N minute markers printed on Serato
+side A) jumps the track to hot cue N, and playback carries on relative from
+there. A zone whose cue is empty does nothing - the track plays on from where
+it was, as plain REL. Past 8 minutes, nothing. The deck shows a **ZONES**
+badge while it is active, and the status line says "Zone 3 -> cue 3" on a jump.
+
+What the others do (checked 2026-12): Serato DJ Pro's *Drop to Cue Points*
+(Setup → CD/Vinyl, Needle Dropping, Relative mode only) is exactly this -
+"the first 8 one-minute sections", minute 2 → cue 2, only if that cue is set.
+Scratch Live had the same feature over the first 5 minutes (it had 5 cues).
+rekordbox's DVS has no zone mode: in RELATIVE it ignores the needle except for
+an option that returns to the track start when the needle is on the lead-in,
+and in ABSOLUTE hot cues are disabled. So this follows Serato.
+
+How: with zones on, REL keeps following the needle position the way ABS does
+(the same `retarget()` skip test is the needle-drop detector), but a skip
+moves the record-to-track offset along with it, so the track does not move.
+Only a skip of more than 2 s (`kCueZoneDropSeconds`) that lands in a zone with
+a cue set re-maps the offset to that cue; scratching and back-cueing never
+move 2 s in one engine block. The first sync after entering REL or turning the
+setting on only lines up, it never triggers. With the setting off REL is the
+same code path as before. Zone length and count are `kCueZoneSeconds` /
+`kCueZoneCount` in `player.h`; the mapping is tested in
+`app/src/test/cpp/cue_zones_test.cpp`.
+
 ### Internal transport
 
 The vinyl modes take their transport from the record, so PLAY/PAUSE and the
