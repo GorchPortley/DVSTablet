@@ -151,6 +151,9 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 76 | [T-068](tickets/T-068-automatic-library-backup.md) | Automatic library backup | P1 | S | sonnet | tab | T-054 | TODO |
 | 77 | [T-069](tickets/T-069-played-history.md) | Played history and played markers | P2 | S | sonnet | tab | — | TODO |
 | 78 | [T-070](tickets/T-070-caiaq-stop-terminate.md) | App aborts when the Audio 8 stream stops after a USB error | P0 | S | opus | yes | — | NEEDS-HW-TEST |
+| 79 | [T-071](tickets/T-071-harmonic-key-matching.md) | Harmonic key matching in the library | P2 | S | sonnet | tab | — | TODO |
+| 80 | [T-072](tickets/T-072-hot-cue-quantize.md) | Quantize for hot cues and loops | P2 | M | opus | yes | — | TODO |
+| 81 | [T-073](tickets/T-073-slip-mode.md) | Slip mode | P2 | M | opus | yes | T-067 | TODO |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
