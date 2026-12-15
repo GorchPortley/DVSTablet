@@ -1187,10 +1187,13 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 }.map { it.id }.toSet()
                 var skipped = 0
                 var gone = 0
+                val keptKeys = plexStore.keys()
                 for ((i, t) in all.withIndex()) {
                     // A server being out of reach says nothing about whether
                     // its tracks still exist; the Plex sync prunes those.
                     if (t.isPlex) continue
+                    // A copy kept on the tablet keeps the track whatever the stick does (T-089).
+                    if (t.key in keptKeys) continue
                     if (t.sourceId in offline) {
                         skipped++
                         continue
@@ -1479,9 +1482,11 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         isCancelled: () -> Boolean = { false },
     ): com.turntablet.dvs.audio.DecodedPcm? {
         val app = getApplication<Application>()
-        if (!t.isPlex) return TrackDecoder.decode(app, Uri.parse(t.uri), pcm, onProgress, isCancelled)
-
         val kept = plexStore.file(t)
+        // A copy kept on the tablet wins over a stick's file, present or not (T-089).
+        if (!t.isPlex && !(kept.exists() && kept.length() > 0)) {
+            return TrackDecoder.decode(app, Uri.parse(t.uri), pcm, onProgress, isCancelled)
+        }
         if (kept.exists() && kept.length() > 0) {
             return TrackDecoder.decode(app, Uri.fromFile(kept), pcm, onProgress, isCancelled)
         }
@@ -2514,13 +2519,40 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             offlineJob?.cancel()
             return
         }
-        val want = list.filter { it.isPlex }
-        if (want.isEmpty()) return
+        if (list.isEmpty()) return
         offlineBusy = true
         offlineJob = viewModelScope.launch(Dispatchers.IO) {
+            val removable = library.removableSourceIds()
+            val want = list.filter { it.offsite(removable) }
             var done = 0
             var failed = 0
             var stopped = ""
+            if (want.isEmpty()) {
+                withContext(Dispatchers.Main) { offlineBusy = false }
+                return@launch
+            }
+            // Stick files: say how much will be copied, and refuse before
+            // starting if it would leave under 1 GB (T-089).
+            val toCopy = want.filter { !it.isPlex && plexStore.file(it).let { f -> !f.exists() || f.length() == 0L } }
+            if (toCopy.isNotEmpty()) {
+                withContext(Dispatchers.Main) { scanStatus = "Offline: measuring ${toCopy.size} tracks..." }
+                val app = getApplication<Application>()
+                val need = toCopy.sumOf { plexStore.sizeOf(app, Uri.parse(it.uri)) }
+                val free = plexStore.freeBytes()
+                val gb = 1024L * 1024 * 1024
+                if (free - need < gb) {
+                    withContext(NonCancellable + Dispatchers.Main) {
+                        offlineBusy = false
+                        scanStatus = "Not kept: ${toCopy.size} tracks need ${need / (1024 * 1024)} MB and only " +
+                            "${free / (1024 * 1024)} MB is free (1 GB is always left)"
+                    }
+                    return@launch
+                }
+                withContext(Dispatchers.Main) {
+                    scanStatus = "Offline: copying ${toCopy.size} tracks, ${need / (1024 * 1024)} MB " +
+                        "(${free / (1024 * 1024)} MB free). An uninstall removes these copies."
+                }
+            }
             // Cancelling throws out of the status updates below, and the
             // button must still come back from STOP when it does.
             try {
@@ -2537,7 +2569,30 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                     withContext(Dispatchers.Main) {
                         scanStatus = "Offline ${i + 1}/${want.size}: ${t.title}  (tap STOP to cancel)"
                     }
-                    if (!plexFetch(t, dest, { !isActive })) {
+                    if (!t.isPlex) {
+                        // A stick's file: stream it across, never touching the stick.
+                        val total = plexStore.sizeOf(getApplication(), Uri.parse(t.uri))
+                        var lastPct = -1
+                        val copied = try {
+                            plexStore.copyIn(getApplication(), Uri.parse(t.uri), dest, { !isActive }) { got ->
+                                val pct = if (total > 0) (got * 100 / total).toInt() else 0
+                                if (pct != lastPct && pct % 5 == 0) {
+                                    lastPct = pct
+                                    viewModelScope.launch(Dispatchers.Main) {
+                                        scanStatus = "Offline ${i + 1}/${want.size}: ${t.title} $pct%  (tap STOP to cancel)"
+                                    }
+                                }
+                            }
+                        } catch (e: java.io.IOException) {
+                            Log.w(TAG, "keep offline ${t.title}: ${e.message}")
+                            false
+                        }
+                        if (!copied) {
+                            if (!isActive) break
+                            failed++
+                            continue
+                        }
+                    } else if (!plexFetch(t, dest, { !isActive })) {
                         if (!isActive) break
                         failed++
                         // One bad file is worth skipping; the server going
@@ -2642,7 +2697,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 for ((i, t) in tracks.withIndex()) {
                     if (!isActive) break
                     if (!t.isPlex) {
-                        itemOf[t.id] = item(t, Uri.parse(t.uri))
+                        val copy = plexStore.file(t)
+                        itemOf[t.id] = item(t, if (copy.exists() && copy.length() > 0) Uri.fromFile(copy) else Uri.parse(t.uri))
                         continue
                     }
                     val dest = plexStore.file(t)
@@ -2718,7 +2774,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 ?: throw java.io.IOException("cannot open the file")
             out.use {
                 if (csv) com.turntablet.dvs.data.LibraryBackup.exportCsv(library, it)
-                else com.turntablet.dvs.data.LibraryBackup.export(library, it)
+                else com.turntablet.dvs.data.LibraryBackup.export(library, it, plexStore.keys())
             }
             withContext(Dispatchers.Main) { scanStatus = "Library ${if (csv) "CSV" else "backup"} written" }
         }
@@ -2760,7 +2816,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 com.turntablet.dvs.data.AutoBackup.noteInstall(getApplication(), settings)
-                val msg = com.turntablet.dvs.data.AutoBackup.backupIfChanged(getApplication(), library, settings, force)
+                val msg = com.turntablet.dvs.data.AutoBackup.backupIfChanged(getApplication(), library, settings, force, plexStore.keys())
                 if (msg != null) withContext(Dispatchers.Main) {
                     scanStatus = msg
                     autoBackupLast = settings.getLong(com.turntablet.dvs.data.AutoBackup.KEY_LAST, 0L)
@@ -3163,7 +3219,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         val only = if (onTablet) offlineKeys else null
         viewModelScope.launch(Dispatchers.IO) {
             val list = if (f == "playlist" || f == "collection") {
-                library.crateTracks(g.id).filter { only == null || !it.isPlex || it.key in only }
+                val removable = if (only != null) library.removableSourceIds() else emptySet()
+                library.crateTracks(g.id).filter { only == null || !it.offsite(removable) || it.key in only }
             } else if (f == "history") {
                 library.historyTracks(g.id).map { it.first }
             } else {
@@ -3229,8 +3286,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Deletes the offline file of one Plex track. */
     fun removeOffline(t: TrackEntry) {
-        if (!t.isPlex) return
         viewModelScope.launch(Dispatchers.IO) {
+            // Only our own copy under app storage; never the stick's file.
             plexStore.file(t).delete()
             refreshOffline()
             withContext(Dispatchers.Main) { refreshLibrary() }

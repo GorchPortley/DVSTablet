@@ -57,7 +57,8 @@ object LibraryBackup {
 
     // ---- export ---------------------------------------------------------
 
-    fun export(library: Library, out: OutputStream) {
+    /** [kept]: cache keys of tracks held offline on the tablet (T-089); recorded, not their audio. */
+    fun export(library: Library, out: OutputStream, kept: Set<String> = emptySet()) {
         val userCrates = library.crates().filter { it.kind == Crate.KIND_USER }
         val members = userCrates.map { c -> c to library.crateTracks(c.id) }
         val cues = library.allCues()
@@ -66,7 +67,7 @@ object LibraryBackup {
         val history = library.allHistory()
         val played = history.map { it.first }.toHashSet()
         for (t in library.allTracks()) {
-            if (t.tags.isNotEmpty() || t.energy != 0 || cues.containsKey(t.id) || t.id in played) wanted.putIfAbsent(t.id, t)
+            if (t.key in kept || t.tags.isNotEmpty() || t.energy != 0 || cues.containsKey(t.id) || t.id in played) wanted.putIfAbsent(t.id, t)
         }
         val index = HashMap<Long, Int>()
         val tracks = JSONArray()
@@ -77,6 +78,7 @@ object LibraryBackup {
                 .put("album", t.album).put("label", t.label).put("genre", t.genre)
                 .put("duration", t.duration).put("bpm", t.bpm).put("firstBeat", t.firstBeat)
                 .put("musicalKey", t.musicalKey).put("energy", t.energy).put("tags", t.tags)
+            if (t.key in kept) o.put("offline", true)
             val cs = JSONArray()
             for (c in cues[id].orEmpty()) {
                 cs.put(JSONObject().put("index", c.index).put("position", c.position).put("label", c.label))
@@ -303,13 +305,15 @@ object AutoBackup {
      * written and the last one is over an hour old (or [force]). Returns a
      * status line, or null when nothing was due.
      */
-    fun backupIfChanged(context: Context, library: Library, settings: Settings, force: Boolean = false): String? {
+    fun backupIfChanged(
+        context: Context, library: Library, settings: Settings, force: Boolean = false, kept: Set<String> = emptySet(),
+    ): String? {
         val uri = settings.getString(KEY_URI, "")
         if (uri.isEmpty()) return null
         val now = System.currentTimeMillis()
         if (!force && now - settings.getLong(KEY_LAST, 0L) < MIN_INTERVAL_MS) return null
         return try {
-            val bytes = java.io.ByteArrayOutputStream().also { LibraryBackup.export(library, it) }.toByteArray()
+            val bytes = java.io.ByteArrayOutputStream().also { LibraryBackup.export(library, it, kept) }.toByteArray()
             // The export timestamp is the only part that changes with no edit.
             val stable = bytes.toString(Charsets.UTF_8).lineSequence()
                 .filterNot { it.trimStart().startsWith("\"exported\"") }.joinToString("\n")

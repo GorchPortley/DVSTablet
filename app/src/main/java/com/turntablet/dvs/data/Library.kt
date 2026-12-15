@@ -38,6 +38,13 @@ data class TrackEntry(
 
     /** True when the audio has to be fetched from a Plex server before it can be decoded. */
     val isPlex: Boolean get() = uri.startsWith("plex://")
+
+    /**
+     * True when the audio is not on the tablet unless a copy was kept: a Plex
+     * track, or one imported from a rekordbox stick ([removable] holds those
+     * sources' ids). Such a track can be KEPT OFFLINE (T-047, T-089).
+     */
+    fun offsite(removable: Set<Long>): Boolean = isPlex || sourceId in removable
 }
 
 /** Whitespace/comma separated words -> sorted, unique, lowercase `#word`s. */
@@ -442,7 +449,9 @@ class Library(context: Context) {
                 "FROM tracks t $join WHERE 1=1$where ORDER BY $order",
             ordered.toTypedArray(),
         )
-        return if (onTablet == null) rows else rows.filter { !it.isPlex || it.key in onTablet }
+        if (onTablet == null) return rows
+        val removable = removableSourceIds()
+        return rows.filter { !it.offsite(removable) || it.key in onTablet }
     }
 
     /** Tracks in no user crate (Plex playlists and collections do not count as filing). */
@@ -480,12 +489,14 @@ class Library(context: Context) {
         if (onTablet != null) {
             // Counts must reflect the filter, which SQL cannot see: count here.
             val counts = LinkedHashMap<String, Pair<String, Int>>()
+            val removable = removableSourceIds()
             db.rawQuery(
-                "SELECT $col, uri, key FROM tracks WHERE $where ORDER BY $col COLLATE NOCASE",
+                "SELECT $col, uri, key, source_id FROM tracks WHERE $where ORDER BY $col COLLATE NOCASE",
                 args.toTypedArray(),
             ).use { c ->
                 while (c.moveToNext()) {
-                    if (c.getString(1).startsWith("plex://") && c.getString(2) !in onTablet) continue
+                    if ((c.getString(1).startsWith("plex://") || c.getLong(3) in removable) &&
+                        c.getString(2) !in onTablet) continue
                     val name = c.getString(0)
                     val k = name.lowercase()
                     val old = counts[k]
@@ -876,15 +887,26 @@ class Library(context: Context) {
         inTransaction { ids.forEach { removeFromCrate(crateId, it) } }
     }
 
-    /** Per crate: how many of its tracks are on the tablet (local, or Plex held in [keys]). */
+    /** Ids of the rekordbox-stick sources, whose tracks play from a kept copy when the stick is out (T-089). */
+    fun removableSourceIds(): Set<Long> {
+        val out = HashSet<Long>()
+        db.rawQuery("SELECT id FROM folders WHERE kind = ${Source.KIND_REKORDBOX}", null).use { c ->
+            while (c.moveToNext()) out.add(c.getLong(0))
+        }
+        return out
+    }
+
+    /** Per crate: how many of its tracks are on the tablet (local, or Plex / stick tracks held in [keys]). */
     fun crateCountsOnTablet(keys: Set<String>): Map<Long, Int> {
         val out = HashMap<Long, Int>()
+        val removable = removableSourceIds()
         db.rawQuery(
-            "SELECT ct.crate_id, t.uri, t.key FROM crate_tracks ct JOIN tracks t ON t.id = ct.track_id",
+            "SELECT ct.crate_id, t.uri, t.key, t.source_id FROM crate_tracks ct JOIN tracks t ON t.id = ct.track_id",
             emptyArray(),
         ).use { c ->
             while (c.moveToNext()) {
-                if (c.getString(1).startsWith("plex://") && c.getString(2) !in keys) continue
+                if ((c.getString(1).startsWith("plex://") || c.getLong(3) in removable) &&
+                    c.getString(2) !in keys) continue
                 val id = c.getLong(0)
                 out[id] = (out[id] ?: 0) + 1
             }

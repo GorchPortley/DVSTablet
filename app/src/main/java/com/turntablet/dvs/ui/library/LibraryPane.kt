@@ -175,8 +175,10 @@ fun LibraryPane(
 ) {
     val showingGroups = facet != "tracks" && drill == null
     // Plex tracks in view that are not on the tablet yet - what Keep offline would fetch.
-    val toFetch = remember(tracks, offlineKeys, showingGroups) {
-        if (showingGroups) 0 else tracks.count { it.isPlex && it.key !in offlineKeys }
+    // Stick (rekordbox) tracks count too, so they can be kept for when the stick is out (T-089).
+    val removable = remember(sources) { sources.filter { it.kind == Source.KIND_REKORDBOX }.mapTo(HashSet()) { it.id } }
+    val toFetch = remember(tracks, offlineKeys, showingGroups, removable) {
+        if (showingGroups) 0 else tracks.count { it.offsite(removable) && it.key !in offlineKeys }
     }
 
     // ---- UI state saved across restarts (Settings, not the ViewModel) ----
@@ -279,6 +281,7 @@ fun LibraryPane(
                 onSelectAll = { onSelectAll(tracks, false) },
                 crates = crates.filter { it.kind == Crate.KIND_USER && it.id != activeCrate?.id },
                 offlineKeys = offlineKeys,
+                removable = removable,
                 offlineBusy = offlineBusy,
                 onAddToCrate = { c, name ->
                     // Big batches (> 50) want a yes first.
@@ -337,8 +340,9 @@ fun LibraryPane(
                         add(MenuItem(if (toFetch > 0) "Keep $toFetch tracks offline…" else "Keep offline", enabled = toFetch > 0) {
                             confirm = ConfirmAsk(
                                 "Keep $toFetch tracks offline?",
-                                "Downloads every Plex track in this view to the tablet so it plays with no network.",
-                                "Download",
+                                "Copies every Plex and rekordbox USB track in this view to the tablet so it plays with no network or stick. " +
+                                    "Copies live in the app's storage; uninstalling the app removes them.",
+                                "Keep",
                             ) { onKeepOffline(tracks) }
                         })
                     }
@@ -448,7 +452,7 @@ fun LibraryPane(
                                         isSelected = selected?.id == t.id,
                                         selectMode = selectMode,
                                         ticked = selectMode && t.id in ticked,
-                                        offline = if (t.isPlex) t.key in offlineKeys else null,
+                                        offline = if (t.offsite(removable)) t.key in offlineKeys else null,
                                         referenceKey = referenceKey,
                                         keyCamelot = keyCamelot,
                                         played = t.id in playedIds,
@@ -479,7 +483,7 @@ fun LibraryPane(
                 moveMode = moveMode,
                 onToggleMove = { moveMode = !moveMode },
                 onRemoveFromCrate = onRemoveFromCrate,
-                offline = if (selected.isPlex) selected.key in offlineKeys else null,
+                offline = if (selected.offsite(removable)) selected.key in offlineKeys else null,
                 offlineBusy = offlineBusy,
                 onKeepOffline = onKeepOffline,
                 onRemoveOffline = onRemoveOffline,
@@ -628,6 +632,7 @@ private fun SelectionBar(
     onSelectAll: () -> Unit,
     crates: List<Crate>,
     offlineKeys: Set<String>,
+    removable: Set<Long>,
     offlineBusy: Boolean,
     onAddToCrate: (Crate?, String) -> Unit,
     onNewCrate: ((String) -> Unit) -> Unit,
@@ -640,7 +645,7 @@ private fun SelectionBar(
     var crateMenu by remember { mutableStateOf(false) }
     val viewIds = remember(view) { view.mapTo(HashSet()) { it.id } }
     val allSelected = viewIds.isNotEmpty() && selection.mapTo(HashSet()) { it.id }.containsAll(viewIds)
-    val toFetch = selection.filter { it.isPlex && it.key !in offlineKeys }
+    val toFetch = selection.filter { it.offsite(removable) && it.key !in offlineKeys }
     BarRow {
         LibButton("✕  Done", onDone)
         Spacer(Modifier.width(16.dp))

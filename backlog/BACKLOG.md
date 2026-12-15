@@ -174,7 +174,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 94 | [T-086](tickets/T-086-library-tags-and-crates.md) | Library tag list, all tags in sort, file from a crate | P1 | S | sonnet | tab | — | NEEDS-HW-TEST |
 | 95 | [T-087](tickets/T-087-input-attenuation.md) | Input attenuation | P2 | S | sonnet | yes | — | NEEDS-HW-TEST |
 | 96 | [T-088](tickets/T-088-plex-album-art.md) | Plex album art | P2 | S | sonnet | tab | — | NEEDS-HW-TEST |
-| 97 | [T-089](tickets/T-089-usb-keep-offline.md) | Keep offline for rekordbox-USB tracks | P1 | M | sonnet | tab | T-086 | TODO |
+| 97 | [T-089](tickets/T-089-usb-keep-offline.md) | Keep offline for rekordbox-USB tracks | P1 | M | sonnet | tab | T-086 | NEEDS-HW-TEST |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.

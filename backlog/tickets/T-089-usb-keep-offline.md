@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | sonnet | medium | tab | T-086 |
+| NEEDS-HW-TEST | P1 | M | sonnet | medium | tab | T-086 |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Plex.kt` (generalise `PlexStore` or add a sibling
 `OfflineStore.kt`), `data/Library.kt` (no schema change if possible; if one is needed: ALTER ADD COLUMN only,
@@ -38,7 +38,12 @@ point at the stick's files (SAF URIs); unplug it and they go missing.
 ## Acceptance
 - [ ] Select a rekordbox-USB crate, KEEP OFFLINE: files copy with progress; unplug the stick; the tracks still load and play with their cues and grids.
 - [ ] PURGE MISSING keeps them; REMOVE OFFLINE frees the space.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Import a friend's rekordbox stick, open a playlist, SELECT ALL -> KEEP OFFLINE. 2. Unplug the stick. 3. Load a few of those tracks: they play, with their hot cues and grids.
+
+## Implementation notes (2026-12-15, Sonnet 5.5)
+- Files changed: `DjViewModel.kt` (decodeSource prefers the kept copy, keepOffline copies stick files, PURGE MISSING skips kept tracks, removeOffline for all, export prefers the copy, backup gets kept keys), `data/Plex.kt` (PlexStore.copyIn streamed `.part` + fsync + rename, sizeOf, extensionOf), `data/Library.kt` (no schema change; `TrackEntry.offsite`, `removableSourceIds`, ON TABLET counts stick tracks only when kept), `data/LibraryBackup.kt` (`"offline": true` per kept track), `ui/library/LibraryPane.kt`.
+- Build: BUILD SUCCESSFUL; tools/test.ps1 79 run, 0 failed.
+- Deviations from the ticket: none. "Removable folder source" is limited to rekordbox sources (KIND_REKORDBOX); plain folders are treated as on the tablet. Backup records kept tracks but import does not re-fetch audio.
