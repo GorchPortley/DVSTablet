@@ -518,6 +518,17 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * T-085: one library query at a time. cancel() cannot stop a running
+     * query, so on plain Dispatchers.IO repeated calls stacked up whole
+     * 12k-row queries in parallel (up to 64 threads); both OOMs died inside
+     * an already-cancelled one. Here a cancelled job still waiting never runs.
+     * Must be declared BEFORE this init block: init calls refreshLibrary(),
+     * and Kotlin initialises properties in source order (declared below, it
+     * was still null there and the app crashed on start, 2026-12-15).
+     */
+    private val browseDispatcher = Dispatchers.IO.limitedParallelism(1)
+
     init {
         NativeEngine.nativeInit(44100, NUM_DECKS)
         timecodeFormats = NativeEngine.nativeTimecodeFormats().toList()
@@ -1007,13 +1018,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      */
     private var browseJob: Job? = null
 
-    /**
-     * T-085: one library query at a time. cancel() cannot stop a running
-     * query, so on plain Dispatchers.IO repeated calls stacked up whole
-     * 12k-row queries in parallel (up to 64 threads); both OOMs died inside
-     * an already-cancelled one. Here a cancelled job still waiting never runs.
-     */
-    private val browseDispatcher = Dispatchers.IO.limitedParallelism(1)
+    // browseDispatcher is declared above the main init block (it calls refreshLibrary()).
 
     fun refreshLibrary(debounceMs: Long = 0) {
         saveLibraryState()
