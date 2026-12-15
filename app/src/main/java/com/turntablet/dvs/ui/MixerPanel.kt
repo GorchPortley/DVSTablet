@@ -317,9 +317,9 @@ private fun PeakMeter(peak: Float, modifier: Modifier) {
         val frac = ((db + 48f) / 48f).coerceIn(0f, 1f)
         val h = size.height * frac
         val c = when {
-            peak >= 0.9f -> Palette.Danger
-            peak >= 0.5f -> Palette.Warn
-            else -> Palette.Accent
+            peak >= 0.9f -> Palette.MeterClip
+            peak >= 0.5f -> Palette.MeterHot
+            else -> Palette.MeterOk
         }
         drawRect(c, topLeft = Offset(0f, size.height - h), size = Size(size.width, h))
     }

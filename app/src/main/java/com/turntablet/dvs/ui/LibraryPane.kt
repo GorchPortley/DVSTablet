@@ -1329,11 +1329,8 @@ private fun CrateBar(
     }
 }
 
-/** The rekordbox colour ids 1-8 (Pink..Purple), as dots. */
-private val CRATE_COLORS = listOf(
-    Color(0xFFFF5FA2), Color(0xFFE53935), Color(0xFFFF9800), Color(0xFFFDD835),
-    Color(0xFF43A047), Color(0xFF26C6DA), Color(0xFF1E88E5), Color(0xFF8E24AA),
-)
+/** The rekordbox colour ids 1-8 (Pink..Purple), as dots; themed (T-076). */
+private val CRATE_COLORS: List<Color> get() = Palette.CrateColors
 
 /** A saved search: outlined, no fill, so it reads as a query rather than a list. */
 @OptIn(ExperimentalFoundationApi::class)

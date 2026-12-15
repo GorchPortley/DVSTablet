@@ -212,7 +212,7 @@ fun DeckPanel(
             ) {
                 Text(
                     "${deck.index + 1}",
-                    color = Color.Black,
+                    color = Palette.OnAccent,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Black,
                 )
@@ -315,7 +315,7 @@ fun DeckPanel(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "ZONES",
-                    color = Color.Black,
+                    color = Palette.OnAccent,
                     fontSize = 9.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier

@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            TurnTabletTheme {
+            TurnTabletTheme(viewModel<DjViewModel>().appearance) {
                 Box(
                     Modifier
                         .fillMaxSize()
@@ -708,7 +708,7 @@ private fun NowPlayingStrip(vm: DjViewModel) {
                 ) {
                     Text(
                         "${deck.index + 1}",
-                        color = androidx.compose.ui.graphics.Color.Black,
+                        color = Palette.OnAccent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Black,
                     )

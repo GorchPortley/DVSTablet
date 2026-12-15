@@ -281,6 +281,8 @@ fun SetupSheet(
 
             RecordingSection() // T-075
 
+            AppearanceSection() // T-076
+
             // ---- routing ----
             SectionTitle("CHANNEL ROUTING")
             Text(
@@ -700,6 +702,24 @@ private fun CueZonesSection() {
         "In REL, dropping the needle into minute N of the record plays hot cue N (1-8)",
         vm.cueZones,
     ) { vm.enableCueZones(true) }
+}
+
+/** Appearance (T-076): applies at once and is saved. T-079 will move it. */
+@Composable
+private fun AppearanceSection() {
+    val vm: DjViewModel = viewModel()
+    SectionTitle("APPEARANCE")
+    Choice("Warm dark", "Warm black, low glare for a dark booth", vm.appearance == APPEARANCE_DARK) {
+        vm.chooseAppearance(APPEARANCE_DARK)
+    }
+    Spacer(Modifier.height(4.dp))
+    Choice("Light", "Warm off-white, for daylight", vm.appearance == APPEARANCE_LIGHT) {
+        vm.chooseAppearance(APPEARANCE_LIGHT)
+    }
+    Spacer(Modifier.height(4.dp))
+    Choice("Follow system", "Dark or light with the tablet's setting", vm.appearance == APPEARANCE_SYSTEM) {
+        vm.chooseAppearance(APPEARANCE_SYSTEM)
+    }
 }
 
 /**

@@ -48,13 +48,8 @@ import androidx.compose.ui.window.DialogProperties
 import com.turntablet.dvs.DjViewModel
 import com.turntablet.dvs.data.Crate
 
-/** The rekordbox colour ids 1-8 (Pink..Purple). */
-private val SORT_CRATE_COLORS = listOf(
-    Color(0xFFFF5FA2), Color(0xFFE53935), Color(0xFFFF9800), Color(0xFFFDD835),
-    Color(0xFF43A047), Color(0xFF26C6DA), Color(0xFF1E88E5), Color(0xFF8E24AA),
-)
-
-private fun sortCrateColor(id: Int): Color? = SORT_CRATE_COLORS.getOrNull(id - 1)
+/** The rekordbox colour ids 1-8 (Pink..Purple); themed (T-076). */
+private fun sortCrateColor(id: Int): Color? = Palette.CrateColors.getOrNull(id - 1)
 
 /**
  * Full-screen sort mode: audition the queue snapshot and file each track with

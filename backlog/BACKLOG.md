@@ -161,7 +161,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 
 | # | ID | Title | P | Size | Model | HW | Depends on | Status |
 |---|---|---|---|---|---|---|---|---|
-| 84 | [T-076](tickets/T-076-warm-black-and-light-themes.md) | Warm-black dark theme and a light theme | P1 | M | opus | tab | — | TODO |
+| 84 | [T-076](tickets/T-076-warm-black-and-light-themes.md) | Warm-black dark theme and a light theme | P1 | M | opus | tab | — | NEEDS-HW-TEST |
 | 85 | [T-077](tickets/T-077-library-overhaul.md) | Library overhaul | P1 | L | opus | tab | T-076 | TODO |
 | 86 | [T-078](tickets/T-078-mix-view-overhaul.md) | Mix view overhaul | P1 | L | opus | yes | T-076 | TODO |
 | 87 | [T-079](tickets/T-079-settings-overhaul.md) | Settings overhaul | P1 | M | opus | tab | T-076 | TODO |

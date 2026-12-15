@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import com.turntablet.dvs.DeckUi
 import com.turntablet.dvs.data.Waveform
@@ -238,6 +239,7 @@ fun ScrollingWaveform(
                         size = androidx.compose.ui.geometry.Size(18f, 16f),
                     )
                     drawIntoCanvas { canvas ->
+                        cueLabelPaint.color = Palette.OnAccent.toArgb()
                         canvas.nativeCanvas.drawText((i + 1).toString(), x + 9f, 13f, cueLabelPaint)
                     }
                 }
@@ -268,15 +270,10 @@ fun ScrollingWaveform(
     }
 }
 
-/** One colour per hot cue slot (1-8), Serato-like, shared by the waveforms. */
-private val CueColors = listOf(
-    Color(0xFFE53935), Color(0xFFFF9800), Color(0xFFFDD835), Color(0xFF43A047),
-    Color(0xFF00ACC1), Color(0xFF1E88E5), Color(0xFF8E24AA), Color(0xFFD81B60),
-)
+/** One colour per hot cue slot (1-8), Serato-like, shared by the waveforms; themed (T-076). */
+fun cueColor(index: Int): Color = Palette.CueColors.let { it[index.mod(it.size)] }
 
-fun cueColor(index: Int): Color = CueColors[index.mod(CueColors.size)]
-
-/** Allocated once: the waveform draws cue numbers every frame. */
+/** Allocated once: the waveform draws cue numbers every frame. Colour set per draw (OnAccent). */
 private val cueLabelPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
     color = android.graphics.Color.BLACK
     textSize = 13f
@@ -352,6 +349,9 @@ private fun overviewCache(
     val h = size.height
     val mid = h / 2f
     val wf = waveform.value
+    // Read in the cache scope (not just inside bandColor) so a theme change
+    // always invalidates and re-renders the bitmap in the new band colours.
+    val theme = Palette.theme
     var bitmap: ImageBitmap? = null
     if (wf != null && wf.bucketCount > 0 && w >= 1f && h >= 1f) {
         val bmp = ImageBitmap(w.toInt(), h.toInt())
@@ -406,20 +406,20 @@ private fun overviewCache(
                 // and unshaded is far easier to find at a glance than a thin
                 // line drawn over a busy waveform.
                 drawRect(
-                    color = Color.Black.copy(alpha = 0.42f),
+                    color = theme.played,
                     topLeft = Offset(0f, 0f),
                     size = Size(px, h),
                 )
 
-                // A dark halo either side keeps the line readable wherever it
-                // happens to sit, including over a bright transient.
+                // A contrasting halo either side keeps the line readable wherever
+                // it happens to sit, including over a bright transient.
                 drawLine(
-                    Color.Black.copy(alpha = 0.85f),
+                    theme.playheadHalo,
                     Offset(px, 0f),
                     Offset(px, h),
                     strokeWidth = 6f,
                 )
-                drawLine(Color.White, Offset(px, 0f), Offset(px, h), strokeWidth = 2.5f)
+                drawLine(theme.playhead, Offset(px, 0f), Offset(px, h), strokeWidth = 2.5f)
 
                 // Wedges top and bottom, so the position is findable even
                 // where the waveform is loud right at the playhead.
@@ -434,7 +434,7 @@ private fun overviewCache(
                             lineTo(px, yTip)
                             close()
                         },
-                        color = Color.White,
+                        color = theme.playhead,
                     )
                 }
             }
