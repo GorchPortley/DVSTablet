@@ -206,6 +206,61 @@ object RekordboxAnlzWriter {
         return o.bytes.toByteArray()
     }
 
+    /**
+     * PVBR, the VBR seek index: 401 words, all zero, exactly what rekordbox
+     * writes for files it has no index for. rekordbox 6 silently rejects a
+     * whole `.DAT` (no grid, waveform or cues) when this tag is missing
+     * (found by swap tests on Adrian's stick, 2026-12-15).
+     */
+    private fun pvbr(): ByteArray {
+        val o = Out()
+        o.tag("PVBR"); o.u4(0x10); o.u4(0x10 + 4 * 401)
+        o.u4(0)
+        repeat(401) { o.u4(0) }
+        return o.bytes.toByteArray()
+    }
+
+    /**
+     * PWV6 (preview, 1200 columns) / PWV7 (detail, 150 a second): rekordbox
+     * 6's three-band waveforms in the `.2EX`. Three bytes per column in the
+     * order mid, high, low (Deep Symmetry). rekordbox's own values top out
+     * near 63 (preview) and 127 (detail), so ours are scaled to those.
+     */
+    private fun threeBand(fourcc: String, wf: Waveform, duration: Double, n: Int, max: Int): ByteArray {
+        val cols = columns(wf, n, duration)
+        val o = Out()
+        val detail = fourcc == "PWV7"
+        val hdr = if (detail) 0x18 else 0x14
+        o.tag(fourcc); o.u4(hdr); o.u4(hdr + 3 * n)
+        o.u4(3); o.u4(n)
+        if (detail) o.u4(0x00960000)
+        for (c in cols) { o.u1(c[2] * max / 255); o.u1(c[3] * max / 255); o.u1(c[1] * max / 255) }
+        return o.bytes.toByteArray()
+    }
+
+    /** PWVC: undocumented; these are the exact bytes rekordbox 6 writes. */
+    private fun pwvc(): ByteArray {
+        val o = Out()
+        o.tag("PWVC"); o.u4(0x0e); o.u4(0x14)
+        o.u2(0); o.u2(0x50); o.u2(0x5d); o.u2(0x68)
+        return o.bytes.toByteArray()
+    }
+
+    /**
+     * `ANLZ0000.2EX`: path and the three-band waveforms. rekordbox 6 shows no
+     * waveform (or anything else) for a track whose `.2EX` is missing.
+     */
+    fun write2ex(audioPath: String, waveform: Waveform? = null, duration: Double = 0.0): ByteArray {
+        val s = arrayListOf(ppth(audioPath))
+        val d = waveDuration(waveform, duration)
+        if (waveform != null && waveform.bucketCount > 0 && d > 0) {
+            s.add(threeBand("PWV7", waveform, d, (d * 150).toInt().coerceAtLeast(1), 127))
+            s.add(threeBand("PWV6", waveform, d, 1200, 63))
+        }
+        s.add(pwvc())
+        return file(s)
+    }
+
     private fun waveDuration(wf: Waveform?, duration: Double): Double =
         if (duration > 0) duration else (wf?.let { it.bucketCount * it.secondsPerBucket } ?: 0.0)
 
@@ -217,7 +272,7 @@ object RekordboxAnlzWriter {
         waveform: Waveform? = null,
         duration: Double = 0.0,
     ): ByteArray {
-        val s = arrayListOf(ppth(audioPath), pqtz(beats))
+        val s = arrayListOf(ppth(audioPath), pvbr(), pqtz(beats))
         val d = waveDuration(waveform, duration)
         if (waveform != null && waveform.bucketCount > 0 && d > 0) {
             s.add(preview("PWAV", waveform, d, 400))

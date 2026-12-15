@@ -176,6 +176,23 @@ class RekordboxWriterTest {
         assertEquals(0x00010000, u4(tag("PWV2") + 16))
         val pcob = tag("PCOB")  // hot cue list comes first
         assertEquals(0x00010000, u4(pcob + 0x18 + 0x14))  // first PCPT's word after status
+        // rekordbox rejects a .DAT without PVBR: 0x10 header + 401 zero words.
+        val pvbr = tag("PVBR")
+        assertEquals(0x10 + 4 * 401, u4(pvbr + 8))
+        assertTrue(pvbr < tag("PQTZ"))
+    }
+
+    @Test
+    fun twoEx_hasThreeBandWaveformsAndPwvc() {
+        val ex = RekordboxAnlzWriter.write2ex("/Contents/A/B/x.mp3", waveform(30), 30.0)
+        val names = mutableListOf<String>()
+        var o = 0x1c
+        while (o + 12 <= ex.size) {
+            names.add(String(ex, o, 4, Charsets.US_ASCII))
+            o += java.nio.ByteBuffer.wrap(ex, o + 8, 4).int
+        }
+        assertEquals(listOf("PPTH", "PWV7", "PWV6", "PWVC"), names)
+        assertEquals(ex.size, java.nio.ByteBuffer.wrap(ex, 8, 4).int)
     }
 
     private val cues = listOf(
@@ -238,7 +255,7 @@ class RekordboxWriterTest {
         val dat = RekordboxAnlzWriter.writeDat("/a.mp3", emptyList(), emptyList(), waveform(10), 10.0)
         val ext = RekordboxAnlzWriter.writeExt("/a.mp3", emptyList(), waveform(10), 10.0)
         val d = sections(dat).associateBy { it.first }
-        assertEquals(listOf("PPTH", "PQTZ", "PWAV", "PWV2", "PCOB", "PCOB"), sections(dat).map { it.first })
+        assertEquals(listOf("PPTH", "PVBR", "PQTZ", "PWAV", "PWV2", "PCOB", "PCOB"), sections(dat).map { it.first })
         assertEquals(Pair(0x14, 0x14 + 400), d["PWAV"]!!.let { it.second to it.third })
         assertEquals(Pair(0x14, 0x14 + 100), d["PWV2"]!!.let { it.second to it.third })
         val e = sections(ext).associateBy { it.first }
@@ -246,7 +263,7 @@ class RekordboxWriterTest {
         assertEquals(Pair(0x18, 0x18 + 1500), e["PWV3"]!!.let { it.second to it.third })
         assertEquals(Pair(0x18, 0x18 + 3000), e["PWV5"]!!.let { it.second to it.third })
         // No analysis: no waveform sections, but the cue lists are still there.
-        assertEquals(listOf("PPTH", "PQTZ", "PCOB", "PCOB"), sections(RekordboxAnlzWriter.writeDat("/a.mp3", emptyList())).map { it.first })
+        assertEquals(listOf("PPTH", "PVBR", "PQTZ", "PCOB", "PCOB"), sections(RekordboxAnlzWriter.writeDat("/a.mp3", emptyList())).map { it.first })
     }
 
     @Test

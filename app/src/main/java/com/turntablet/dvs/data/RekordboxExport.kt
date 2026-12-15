@@ -52,6 +52,11 @@ object RekordboxExport {
     /** Written last; marks a stick we made, so a later export may rewrite its database. */
     const val MARKER_PATH = "/PIONEER/turntablet.json"
 
+    /** rekordbox-made files that describe a previous export; removed on each export. */
+    private val STALE_REKORDBOX_FILES = listOf(
+        "exportLibrary.db", "exportLibrary.db-shm", "exportLibrary.db-wal", "exportExt.pdb",
+    )
+
     /** Folder separator inside a crate name, as the rekordbox import flattens folders. */
     const val FOLDER_SEP = " / "
 
@@ -214,6 +219,13 @@ object RekordboxExport {
             listings.remove(dir.uri.toString())
             if (!tmpFile.renameTo(name) || dir.findFile(name) == null) throw IOException("cannot rename $name")
             listings.remove(dir.uri.toString())
+        }
+
+        /** Deletes [path] if it exists. */
+        fun delete(path: String) {
+            val d = dir(path.substringBeforeLast('/'))
+            val name = path.substringAfterLast('/')
+            find(d, name)?.let { it.delete(); listing(d).remove(name.lowercase()) }
         }
 
         fun exists(path: String): Boolean {
@@ -382,6 +394,11 @@ object RekordboxExport {
                     anlz.removeSuffix(".DAT") + ".EXT",
                     RekordboxAnlzWriter.writeExt(path, cues, wave, duration),
                 )
+                // rekordbox 6 shows nothing for a track without its .2EX.
+                stick.writeBytes(
+                    anlz.removeSuffix(".DAT") + ".2EX",
+                    RekordboxAnlzWriter.write2ex(path, wave, duration),
+                )
 
                 val id = pdbTracks.size + 1
                 pdbTracks.add(
@@ -425,6 +442,10 @@ object RekordboxExport {
         val playlists = buildPlaylists(lists.map { (name, its) -> name to its.mapNotNull { idOf[it.track.id] } })
         try {
             stick.replace("/" + RekordboxPdb.DB_PATH, RekordboxPdbWriter.write(pdbTracks, playlists))
+            // Files rekordbox derived from the previous export.pdb (its Device
+            // Library Plus conversion and extension DB). Left behind, rekordbox
+            // keeps showing the old export; it rebuilds them from the new one.
+            for (n in STALE_REKORDBOX_FILES) runCatching { stick.delete("/PIONEER/rekordbox/$n") }
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
                 .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.format(Date())
             stick.writeBytes(
