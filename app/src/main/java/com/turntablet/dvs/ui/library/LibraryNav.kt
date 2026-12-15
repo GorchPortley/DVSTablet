@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.turntablet.dvs.data.Crate
 import com.turntablet.dvs.data.SmartCrate
 import com.turntablet.dvs.data.Source
+import com.turntablet.dvs.data.TagCount
 import com.turntablet.dvs.ui.Palette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -58,6 +59,8 @@ internal class NavActions(
     val deleteSmart: (SmartCrate) -> Unit,
     val addFolder: () -> Unit,
     val plex: () -> Unit,
+    /** Toggle `#tag` in the search (T-086). */
+    val tag: (String) -> Unit,
 )
 
 /**
@@ -77,6 +80,7 @@ internal fun LibraryNav(
     facet: String,
     searchTerm: String,
     smartCrates: List<SmartCrate>,
+    tags: List<TagCount>,
     openFolder: String,
     folderCounts: (List<Crate>) -> Map<String, Int>,
     /** A track is highlighted, so crate rows offer "+" to file it (or "Move" in move mode). */
@@ -102,6 +106,14 @@ internal fun LibraryNav(
         activeCrate == null && !unsortedView && !navFacet && searchTerm.trim() == it.term
     }
     val allActive = activeCrate == null && !unsortedView && !navFacet && smartActive == null
+    var tagFilter by remember { mutableStateOf("") }
+    var byCount by remember { mutableStateOf(false) }
+    val searchWords = remember(searchTerm) { searchTerm.lowercase().split(Regex("\\s+")).toSet() }
+    val shownTags = remember(tags, tagFilter, byCount) {
+        val f = tagFilter.trim().lowercase().removePrefix("#")
+        val hit = if (f.isEmpty()) tags else tags.filter { f in it.tag }
+        if (byCount) hit.sortedWith(compareBy({ -it.count }, { it.tag })) else hit
+    }
     val firstPlex = sources.indexOfFirst { it.kind == Source.KIND_PLEX }
 
     LazyColumn(modifier.background(Palette.Background)) {
@@ -190,6 +202,29 @@ internal fun LibraryNav(
                 )
             }
         }
+        if (tags.isNotEmpty()) {
+            item(key = "h:tags") {
+                SectionHeader("Tags", onAdd = { byCount = !byCount }, addGlyph = if (byCount) "#" else "A-Z")
+            }
+            if (tags.size > 12) {
+                item(key = "tagfilter") {
+                    LibTextField(
+                        value = tagFilter,
+                        onValueChange = { tagFilter = it },
+                        placeholder = "Filter ${tags.size} tags…",
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+            }
+            items(shownTags, key = { "t${it.tag}" }) { t ->
+                NavRow(
+                    label = t.tag,
+                    selected = t.tag in searchWords,
+                    count = t.count,
+                    onClick = { actions.tag(t.tag) },
+                )
+            }
+        }
         item(key = "bottom") { Spacer(Modifier.height(16.dp)) }
     }
 }
@@ -213,7 +248,8 @@ private fun CrateRow(
         onClick = { actions.crate(c) },
         // Filing a track away used to be a long press with nothing on
         // screen to suggest it, which meant nobody found it.
-        fileLabel = if (!canFile) null else if (moveMode) "Move" else "+",
+        // The open crate is no target for its own tracks (T-086).
+        fileLabel = if (!canFile || activeCrate?.id == c.id) null else if (moveMode) "Move" else "+",
         onFile = { actions.fileInto(c) },
         menu = listOf(
             MenuItem("Rename or recolour…") { actions.editCrate(c) },
@@ -225,7 +261,7 @@ private fun CrateRow(
 }
 
 @Composable
-private fun SectionHeader(title: String, onAdd: (() -> Unit)? = null) {
+private fun SectionHeader(title: String, onAdd: (() -> Unit)? = null, addGlyph: String = "+") {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -234,7 +270,7 @@ private fun SectionHeader(title: String, onAdd: (() -> Unit)? = null) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         GroupLabel(title, Modifier.weight(1f))
-        if (onAdd != null) GlyphButton("+", onAdd, color = Palette.Accent, fontSize = 20)
+        if (onAdd != null) GlyphButton(addGlyph, onAdd, color = Palette.Accent, fontSize = if (addGlyph == "+") 20 else 13)
     }
 }
 
@@ -331,5 +367,15 @@ private fun NavRow(
             }
         }
         LibMenu(expanded = menuOpen, onDismiss = { menuOpen = false }, items = menu)
+    }
+}
+
+/** [term] with `#tag` added, or removed when it is already one of its words (T-086). */
+internal fun toggleTagTerm(term: String, tag: String): String {
+    val words = term.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return if (words.any { it.equals(tag, ignoreCase = true) }) {
+        words.filterNot { it.equals(tag, ignoreCase = true) }.joinToString(" ")
+    } else {
+        (words + tag).joinToString(" ")
     }
 }

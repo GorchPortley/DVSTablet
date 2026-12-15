@@ -34,6 +34,7 @@ import com.turntablet.dvs.data.Scanner
 import com.turntablet.dvs.data.Settings
 import com.turntablet.dvs.data.TrackEntry
 import com.turntablet.dvs.data.Waveform
+import com.turntablet.dvs.data.TagCount
 import com.turntablet.dvs.data.normaliseTags
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Dispatchers
@@ -506,6 +507,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             .chunked(2).mapNotNull { if (it.size == 2) it[0] to it[1] else null }
         loadSettings(app)
         refreshLibrary()
+        refreshQuickTags()
         refreshCrates()
         refreshSources()
         startPolling()
@@ -1357,10 +1359,15 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     var quickTags by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /** Every tag with its track count, by name (T-086): the library's TAGS list and sort mode's full list. */
+    var allTags by mutableStateOf<List<TagCount>>(emptyList())
+        private set
+
     private fun refreshQuickTags() {
         viewModelScope.launch(Dispatchers.IO) {
-            val top = library.topTags(8)
-            withContext(Dispatchers.Main) { quickTags = top }
+            val all = library.tagCounts()
+            val top = all.sortedWith(compareBy({ -it.count }, { it.tag })).take(8).map { it.tag }
+            withContext(Dispatchers.Main) { allTags = all; quickTags = top }
         }
     }
 

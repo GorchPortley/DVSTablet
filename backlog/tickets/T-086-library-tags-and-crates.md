@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P1 | S | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/library/*.kt`, `ui/SortScreen.kt`,
 `data/Library.kt` (queries only, no schema change), `DjViewModel.kt`, `MainActivity.kt` (wiring only).
@@ -27,7 +27,12 @@
 - [ ] TAGS lists all tags with counts; tapping one filters to them.
 - [ ] Sort view can apply any existing tag.
 - [ ] Inside crate A, a highlighted track and a selection can be added to crate B.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Library: open TAGS, tap a tag: its tracks. 2. Open a crate, highlight a track, + on another crate: it is added there too. 3. SORT: pick a tag that is not in the quick chips.
+
+## Implementation notes (2026-12-15, Sonnet 5.5)
+- Files changed: data/Library.kt (tagCounts, one recursive-CTE query), DjViewModel.kt (allTags, refreshQuickTags derives quick chips from it, loaded at init), MainActivity.kt (pass allTags), ui/library/LibraryNav.kt (TAGS section: name/count toggle, filter box above 12 tags, tap toggles `#tag` in the search), ui/library/LibraryPane.kt (wiring; selection bar excludes the open crate), ui/SortScreen.kt (MORE list of all tags, filterable, scrollable).
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: the premise for item 3 differs: `canFile` was already `selected != null && !selectMode`, so the crate rows' + and Add to crate were not hidden inside a crate. Added only the exclusion of the open crate as a target (row + and selection bar). Tablet acceptance boxes left unticked.

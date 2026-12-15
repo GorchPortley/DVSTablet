@@ -46,6 +46,9 @@ fun normaliseTags(raw: String): String =
         .map { if (it.startsWith("#")) it.lowercase() else "#" + it.lowercase() }
         .filter { it.length > 1 }.toSortedSet().joinToString(" ")
 
+/** A `#tag` and how many tracks carry it (T-086). */
+data class TagCount(val tag: String, val count: Int)
+
 data class CuePoint(val index: Int, val position: Double, val label: String = "")
 
 /** A saved search (T-062): shown as a chip, re-run on every use, never stores results. */
@@ -604,6 +607,25 @@ class Library(context: Context) {
             }
         }
         return counts.entries.sortedWith(compareBy({ -it.value }, { it.key })).take(n).map { it.key }
+    }
+
+    /**
+     * Every tag with the number of tracks carrying it, sorted by name (T-086).
+     * One query: a recursive CTE splits the space-separated `tags` column in
+     * SQLite, so there is no per-row work here.
+     */
+    fun tagCounts(): List<TagCount> {
+        val out = ArrayList<TagCount>()
+        db.rawQuery(
+            "WITH RECURSIVE split(tag, rest) AS (" +
+                " SELECT '', tags || ' ' FROM tracks WHERE tags != ''" +
+                " UNION ALL" +
+                " SELECT substr(rest, 1, instr(rest, ' ') - 1), substr(rest, instr(rest, ' ') + 1)" +
+                " FROM split WHERE rest != '')" +
+                " SELECT tag, COUNT(*) FROM split WHERE tag != '' GROUP BY tag ORDER BY tag",
+            null,
+        ).use { c -> while (c.moveToNext()) out.add(TagCount(c.getString(0), c.getInt(1))) }
+        return out
     }
 
     // ---- played history (T-069) -----------------------------------------

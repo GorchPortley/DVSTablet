@@ -43,6 +43,7 @@ import com.turntablet.dvs.data.Group
 import com.turntablet.dvs.data.Settings
 import com.turntablet.dvs.data.SmartCrate
 import com.turntablet.dvs.data.Source
+import com.turntablet.dvs.data.TagCount
 import com.turntablet.dvs.data.TrackEntry
 import com.turntablet.dvs.data.Waveform
 import com.turntablet.dvs.ui.Palette
@@ -93,6 +94,8 @@ fun LibraryPane(
     onNudgeGridBeats: (TrackEntry, Double) -> Unit,
     onReanalyze: (TrackEntry) -> Unit,
     quickTags: List<String>,
+    /** Every tag with its count, for the TAGS list in the navigation (T-086). */
+    allTags: List<TagCount> = emptyList(),
     onSetEnergy: (Int) -> Unit,
     onSetTags: (String) -> Unit,
     selectedWaveform: Waveform?,
@@ -262,6 +265,7 @@ fun LibraryPane(
         },
         addFolder = onAddFolder,
         plex = onPlex,
+        tag = { t -> leaveNavFacet(); onSearch(toggleTagTerm(searchTerm, t)) },
     )
     val saveSearch = {
         nameAsk = NameAsk("Save search", "", "Name for \"${searchTerm.trim()}\"", "Save") { n, _ -> onSaveSearch(n) }
@@ -273,7 +277,7 @@ fun LibraryPane(
                 selection = selection,
                 view = if (showingGroups) emptyList() else tracks,
                 onSelectAll = { onSelectAll(tracks, false) },
-                crates = crates.filter { it.kind == Crate.KIND_USER },
+                crates = crates.filter { it.kind == Crate.KIND_USER && it.id != activeCrate?.id },
                 offlineKeys = offlineKeys,
                 offlineBusy = offlineBusy,
                 onAddToCrate = { c, name ->
@@ -360,6 +364,7 @@ fun LibraryPane(
                     facet = facet,
                     searchTerm = searchTerm,
                     smartCrates = smartCrates,
+                    tags = allTags,
                     openFolder = openCrateFolder,
                     folderCounts = crateFolderCounts,
                     canFile = selected != null && !selectMode,
