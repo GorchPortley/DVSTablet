@@ -49,6 +49,9 @@ fun normaliseTags(raw: String): String =
 data class CuePoint(val index: Int, val position: Double, val label: String = "")
 
 /** A saved search (T-062): shown as a chip, re-run on every use, never stores results. */
+/** One play session in the history: [id] is its start time (ms), [tracks] the distinct tracks played. */
+data class HistorySession(val id: Long, val tracks: Int, val lastPlayed: Long)
+
 data class SmartCrate(val id: Long, val name: String, val term: String)
 
 data class Crate(
@@ -98,7 +101,7 @@ data class Source(
  */
 class Library(context: Context) {
 
-    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 7) {
+    private val helper = object : SQLiteOpenHelper(context, "library.db", null, 8) {
         init {
             // WAL so the UI and analysis keep reading while an import batch commits.
             setWriteAheadLoggingEnabled(true)
@@ -177,7 +180,18 @@ class Library(context: Context) {
                 """.trimIndent(),
             )
             createSmartCratesTable(db)
+            createHistoryTable(db)
             createLookupIndices(db)
+        }
+
+        /** Played history (T-069): one row per track played for 30 s, grouped by session start. */
+        private fun createHistoryTable(db: SQLiteDatabase) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS history (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT, track_id INTEGER NOT NULL, " +
+                    "played_at INTEGER NOT NULL, session INTEGER NOT NULL DEFAULT 0)",
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_session ON history(session)")
         }
 
         /** Saved searches (T-062): a name and the search term to re-run. */
@@ -236,6 +250,8 @@ class Library(context: Context) {
                 db.execSQL("ALTER TABLE crates ADD COLUMN color INTEGER NOT NULL DEFAULT 0")
             }
             if (oldVersion < 7) createSmartCratesTable(db)
+            // Only ever CREATEs: no existing table or row is touched.
+            if (oldVersion < 8) createHistoryTable(db)
         }
     }
 
@@ -588,6 +604,60 @@ class Library(context: Context) {
             }
         }
         return counts.entries.sortedWith(compareBy({ -it.value }, { it.key })).take(n).map { it.key }
+    }
+
+    // ---- played history (T-069) -----------------------------------------
+
+    fun addHistory(trackId: Long, playedAt: Long, session: Long) {
+        db.execSQL(
+            "INSERT INTO history(track_id, played_at, session) VALUES(?,?,?)",
+            arrayOf<Any>(trackId, playedAt, session),
+        )
+    }
+
+    /** Import: adds a play only if the identical one is not already there. */
+    fun addHistoryIfMissing(trackId: Long, playedAt: Long, session: Long) {
+        db.execSQL(
+            "INSERT INTO history(track_id, played_at, session) SELECT ?,?,? WHERE NOT EXISTS " +
+                "(SELECT 1 FROM history WHERE track_id = ? AND played_at = ? AND session = ?)",
+            arrayOf<Any>(trackId, playedAt, session, trackId, playedAt, session),
+        )
+    }
+
+    /** Sessions with at least one still-present track, newest first. */
+    fun historySessions(): List<HistorySession> {
+        val out = mutableListOf<HistorySession>()
+        db.rawQuery(
+            "SELECT h.session, COUNT(DISTINCT h.track_id), MAX(h.played_at) FROM history h " +
+                "JOIN tracks t ON t.id = h.track_id GROUP BY h.session ORDER BY h.session DESC",
+            emptyArray(),
+        ).use { c -> while (c.moveToNext()) out.add(HistorySession(c.getLong(0), c.getInt(1), c.getLong(2))) }
+        return out
+    }
+
+    /** The tracks of one session in play order (first play of each), with that play's time. */
+    fun historyTracks(session: Long): List<Pair<TrackEntry, Long>> {
+        val first = LinkedHashMap<Long, Long>()
+        db.rawQuery(
+            "SELECT track_id, MIN(played_at) FROM history WHERE session = ? GROUP BY track_id ORDER BY MIN(played_at), MIN(id)",
+            arrayOf(session.toString()),
+        ).use { c -> while (c.moveToNext()) first[c.getLong(0)] = c.getLong(1) }
+        if (first.isEmpty()) return emptyList()
+        val rows = query(
+            "SELECT t.*, (SELECT COUNT(*) FROM cues WHERE cues.track_id = t.id) AS cue_count FROM tracks t " +
+                "WHERE t.id IN (SELECT track_id FROM history WHERE session = ?)",
+            arrayOf(session.toString()),
+        ).associateBy { it.id }
+        return first.entries.mapNotNull { (id, at) -> rows[id]?.let { it to at } }
+    }
+
+    /** Every play as (track id, played_at, session), oldest first - for the backup. */
+    fun allHistory(): List<Triple<Long, Long, Long>> {
+        val out = mutableListOf<Triple<Long, Long, Long>>()
+        db.rawQuery("SELECT track_id, played_at, session FROM history ORDER BY id", emptyArray()).use { c ->
+            while (c.moveToNext()) out.add(Triple(c.getLong(0), c.getLong(1), c.getLong(2)))
+        }
+        return out
     }
 
     // ---- cue points -----------------------------------------------------
