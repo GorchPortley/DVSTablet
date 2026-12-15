@@ -1,0 +1,4 @@
+Vendored 2026-12-14 for T-074 (master tempo), with Adrian's OK to download.
+signalsmith-stretch: https://github.com/Signalsmith-Audio/signalsmith-stretch @ 88061fd (MIT)
+signalsmith-linear: https://github.com/Signalsmith-Audio/linear tag 0.6.6 @ 7bb1c8f (MIT)
+Only headers, LICENSE and README copied; tests, cmd/, web/ and the CMake FetchContent are not used.
