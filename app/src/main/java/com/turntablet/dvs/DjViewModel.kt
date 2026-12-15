@@ -1757,6 +1757,80 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- two-step bar grid ----------------------------------------------
+
+    /** First tap of the two-step grid: where "1.1" was marked, on which track. */
+    class GridMark(val trackId: Long, val pos: Double, val tapMs: Long)
+
+    /** Pending first marks by deck; absent when idle. */
+    val gridMarks = androidx.compose.runtime.mutableStateMapOf<Int, GridMark>()
+
+    /** Target bar for the second mark (1-based): 2, 5, 9 or 17. */
+    val gridBars = androidx.compose.runtime.mutableStateMapOf<Int, Int>()
+
+    private val gridIdleJobs = HashMap<Int, Job>()
+
+    fun gridTargetBar(deckIndex: Int): Int = gridBars[deckIndex] ?: 2
+
+    /** Long-press on "2.1": cycles the target bar 2 -> 5 -> 9 -> 17 -> 2. */
+    fun cycleGridBar(deckIndex: Int) {
+        if (gridMarks[deckIndex] == null) return
+        gridBars[deckIndex] = when (gridTargetBar(deckIndex)) { 2 -> 5; 5 -> 9; 9 -> 17; else -> 2 }
+    }
+
+    private fun clearGridMark(deckIndex: Int) {
+        gridMarks.remove(deckIndex)
+        gridBars.remove(deckIndex)
+        gridIdleJobs.remove(deckIndex)?.cancel()
+    }
+
+    /**
+     * Two-step grid. Tap 1 marks the first downbeat (1.1) at the live deck
+     * position; tap 2 marks a later bar line (2.1 by default), and the tempo
+     * is 4 x (bar - 1) beats over the elapsed time. Works with no BPM yet.
+     * Goes through [applyGrid], the same save path as the nudges.
+     */
+    fun gridTap(deckIndex: Int) {
+        val track = decks[deckIndex].track ?: return
+        NativeEngine.nativeGetDeckState(deckIndex, stateBuf)
+        val pos = stateBuf[NativeEngine.ST_TRACK_POS]
+        val now = System.currentTimeMillis()
+        val mark = gridMarks[deckIndex]
+
+        if (mark == null || mark.trackId != track.id) {
+            gridMarks[deckIndex] = GridMark(track.id, pos, now)
+            gridBars.remove(deckIndex)
+            gridIdleJobs.remove(deckIndex)?.cancel()
+            gridIdleJobs[deckIndex] = viewModelScope.launch {
+                delay(60_000L)
+                clearGridMark(deckIndex)
+            }
+            return
+        }
+        // A double tap straight after the first is a slip, not a bar: cancel.
+        if (now - mark.tapMs < 300) {
+            clearGridMark(deckIndex)
+            return
+        }
+        val bar = gridTargetBar(deckIndex)
+        val beats = 4.0 * (bar - 1)
+        val dt = pos - mark.pos
+        clearGridMark(deckIndex)
+        if (dt <= 0) {
+            scanStatus = "Grid: second mark must be after the first"
+            return
+        }
+        var bpm = 60.0 * beats / dt
+        if (bpm < 50.0 || bpm > 220.0) {
+            scanStatus = "Grid: %.1f BPM is outside 50-220, not saved".format(bpm)
+            return
+        }
+        val whole = Math.round(bpm).toDouble()
+        if (Math.abs(bpm - whole) < 0.05) bpm = whole
+        applyGrid(currentTrack(track), bpm, foldToBar(mark.pos, bpm))
+        scanStatus = "Grid: %.2f BPM from bars 1-%d".format(bpm, bar)
+    }
+
     // ---- tap tempo ------------------------------------------------------
 
     /** Live estimate while tapping; 0 when idle. */
