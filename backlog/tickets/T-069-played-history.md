@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | S | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P2 | S | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/data/Library.kt`,
 `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/ui/LibraryPane.kt`,
@@ -25,7 +25,13 @@ played tracks and keep a history).
 ## Acceptance
 - [ ] Playing a track 30 s dims it in the library; loading without playing does not.
 - [ ] HISTORY shows tonight's tracks in order; a crate can be made from it.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Play three tracks for a minute each: they are dimmed with a check. HISTORY lists them in order.
+
+## Implementation notes (2026-12-14, Sonnet 5.5)
+- Files changed: data/Library.kt (DB v8, `history` table, history queries), data/LibraryBackup.kt (export/import "history"), DjViewModel.kt (30 s detection in the existing UI poll loop, HISTORY facet, NEW SESSION), ui/LibraryPane.kt (dimmed row + check, HISTORY facet button, NEW SESSION button, play time), MainActivity.kt (wiring).
+- onUpgrade (version 8) only runs `CREATE TABLE IF NOT EXISTS history (...)` and `CREATE INDEX IF NOT EXISTS idx_history_session`; also created in onCreate. No existing table or row is touched.
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: none. Inside a session, a track played twice is listed once (first play time) because the list is keyed by track id; both plays stay in the table.

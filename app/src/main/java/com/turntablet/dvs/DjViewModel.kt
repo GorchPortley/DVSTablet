@@ -157,6 +157,61 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     private fun deckIsPlaying(d: DeckUi) =
         if (d.mode == NativeEngine.MODE_INTERNAL) d.playing else abs(d.pitch) > 0.1
 
+    // ---- played history (T-069) ------------------------------------------
+
+    /** Start time of the current play session (app start, or the last NEW SESSION). */
+    private var historySession = System.currentTimeMillis()
+
+    /** Tracks played for 30 s in this session; the library dims them. */
+    var playedIds by mutableStateOf<Set<Long>>(emptySet())
+        private set
+
+    /** Play time per track while a HISTORY session is open. */
+    var historyTimes by mutableStateOf<Map<Long, Long>>(emptyMap())
+        private set
+
+    private val playedSec = DoubleArray(NUM_DECKS)
+    private val playedTrack = LongArray(NUM_DECKS) { -1L }
+    private val playedLogged = BooleanArray(NUM_DECKS)
+    private var playedTickNs = 0L
+
+    /** UI-side only (poll loop): counts seconds each deck has really played its track. */
+    private fun updatePlayed(list: List<DeckUi>) {
+        val now = System.nanoTime()
+        val dt = if (playedTickNs == 0L) 0.0 else ((now - playedTickNs) / 1e9).coerceAtMost(0.25)
+        playedTickNs = now
+        for (d in list) {
+            val id = d.track?.id ?: -1L
+            if (id != playedTrack[d.index]) {
+                playedTrack[d.index] = id
+                playedSec[d.index] = 0.0
+                playedLogged[d.index] = false
+            }
+            if (id < 0 || playedLogged[d.index] || !deckIsPlaying(d)) continue
+            playedSec[d.index] += dt
+            if (playedSec[d.index] >= 30.0) {
+                playedLogged[d.index] = true
+                val session = historySession
+                val at = System.currentTimeMillis()
+                playedIds = playedIds + id
+                viewModelScope.launch(Dispatchers.IO) {
+                    library.addHistory(id, at, session)
+                    if (facet == "history") withContext(Dispatchers.Main) { refreshLibrary() }
+                }
+            }
+        }
+    }
+
+    /** NEW SESSION: later plays go under a new history entry and the library dimming starts over. */
+    fun newHistorySession() {
+        historySession = System.currentTimeMillis()
+        playedIds = emptySet()
+        scanStatus = "New session started"
+    }
+
+    private fun historyLabel(session: Long): String =
+        java.text.SimpleDateFormat("EEE d MMM HH:mm", java.util.Locale.getDefault()).format(java.util.Date(session))
+
     private fun updateKeyReference(list: List<DeckUi>) {
         for (d in list) {
             val p = deckIsPlaying(d)
@@ -530,6 +585,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 decks = updated
                 updateKeyReference(updated)
+                updatePlayed(updated)
                 if (++deviceCheckTick >= 30) { // about once a second
                     deviceCheckTick = 0
                     if (audio.connected && !NativeEngine.nativeDeviceRunning()) {
@@ -880,10 +936,21 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                         }.map { Group(it.name, here?.get(it.id) ?: if (here != null) 0 else it.count, it.id) }
                             .filter { here == null || it.count > 0 }
                     }
+                    "history" -> library.historySessions().map { Group(historyLabel(it.id), it.tracks, it.id) }
                     else -> library.groups(f, term, src, only)
                 }
                 ensureActive()
                 withContext(Dispatchers.Main) { groups = list }
+                return@launch
+            }
+            if (f == "history" && d != null) {
+                val sid = library.historySessions().firstOrNull { historyLabel(it.id) == d }?.id
+                val rows = if (sid == null) emptyList() else library.historyTracks(sid)
+                ensureActive()
+                withContext(Dispatchers.Main) {
+                    tracks = rows.map { it.first }
+                    historyTimes = rows.associate { it.first.id to it.second }
+                }
                 return@launch
             }
             val crate = activeCrate
@@ -897,6 +964,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
             ensureActive()
             withContext(Dispatchers.Main) {
                 tracks = list
+                if (historyTimes.isNotEmpty()) historyTimes = emptyMap()
                 if (selectFirstAfterBrowse) {
                     selectFirstAfterBrowse = false
                     if (unsortedView && list.isNotEmpty()) selectTrack(list.first())
@@ -2952,6 +3020,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val list = if (f == "playlist" || f == "collection") {
                 library.crateTracks(g.id).filter { only == null || !it.isPlex || it.key in only }
+            } else if (f == "history") {
+                library.historyTracks(g.id).map { it.first }
             } else {
                 library.browse("", "artist", src, null, f, g.name, only)
             }

@@ -63,8 +63,10 @@ object LibraryBackup {
         val cues = library.allCues()
         val wanted = LinkedHashMap<Long, TrackEntry>()
         for ((_, ts) in members) for (t in ts) wanted.putIfAbsent(t.id, t)
+        val history = library.allHistory()
+        val played = history.map { it.first }.toHashSet()
         for (t in library.allTracks()) {
-            if (t.tags.isNotEmpty() || t.energy != 0 || cues.containsKey(t.id)) wanted.putIfAbsent(t.id, t)
+            if (t.tags.isNotEmpty() || t.energy != 0 || cues.containsKey(t.id) || t.id in played) wanted.putIfAbsent(t.id, t)
         }
         val index = HashMap<Long, Int>()
         val tracks = JSONArray()
@@ -90,9 +92,14 @@ object LibraryBackup {
         }
         val smart = JSONArray()
         for (sc in library.smartCrates()) smart.put(JSONObject().put("name", sc.name).put("term", sc.term))
+        // Played history (T-069): track index into "tracks", play time and session start (ms).
+        val hist = JSONArray()
+        for ((tid, at, session) in history) {
+            index[tid]?.let { hist.put(JSONObject().put("track", it).put("at", at).put("session", session)) }
+        }
         val root = JSONObject()
             .put("format", FORMAT).put("version", 1).put("exported", Instant.now().toString())
-            .put("tracks", tracks).put("crates", crates).put("smartCrates", smart)
+            .put("tracks", tracks).put("crates", crates).put("smartCrates", smart).put("history", hist)
         out.write(root.toString(1).toByteArray(Charsets.UTF_8))
         out.flush()
     }
@@ -167,6 +174,17 @@ object LibraryBackup {
         for (i in 0 until fileSmart.length()) {
             val sc = fileSmart.optJSONObject(i) ?: continue
             library.saveSmartCrate(sc.optString("name"), sc.optString("term"))
+        }
+        // Played history (T-069): merge, skipping plays that are already there.
+        val fileHistory = root.optJSONArray("history")
+        if (fileHistory != null) {
+            library.inTransaction {
+                for (i in 0 until fileHistory.length()) {
+                    val h = fileHistory.optJSONObject(i) ?: continue
+                    val tid = resolved.getOrNull(h.optInt("track", -1)) ?: continue
+                    library.addHistoryIfMissing(tid, h.optLong("at", 0L), h.optLong("session", 0L))
+                }
+            }
         }
         return Report(crates, matched, notFound, missing)
     }

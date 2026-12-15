@@ -67,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Color
@@ -138,6 +139,10 @@ fun LibraryPane(
     referenceKey: CamelotKey? = null,
     keyCamelot: Boolean = true,
     onToggleKeyFormat: () -> Unit = {},
+    /** Tracks played this session (dimmed), and play times inside an open HISTORY session (T-069). */
+    playedIds: Set<Long> = emptySet(),
+    historyTimes: Map<Long, Long> = emptyMap(),
+    onNewSession: () -> Unit = {},
     artDir: File,
     artGeneration: Int,
     previewTrack: TrackEntry?,
@@ -272,6 +277,10 @@ fun LibraryPane(
                 }
 
             Spacer(Modifier.width(4.dp))
+            if (facet == "history") {
+                ToolbarButton("NEW SESSION", onNewSession)
+                Spacer(Modifier.width(4.dp))
+            }
             ToolbarButton(if (onTablet) "ON TABLET \u2713" else "ON TABLET", onToggleOnTablet)
             Spacer(Modifier.width(4.dp))
             ToolbarButton(if (selectMode) "SELECT \u2713" else "SELECT", onToggleSelectMode)
@@ -492,6 +501,8 @@ fun LibraryPane(
                         offline = if (t.isPlex) t.key in offlineKeys else null,
                         referenceKey = referenceKey,
                         keyCamelot = keyCamelot,
+                        played = t.id in playedIds,
+                        playedAt = historyTimes[t.id] ?: 0L,
                         artDir = artDir,
                     artGeneration = artGeneration,
                     previewEnabled = previewEnabled,
@@ -515,9 +526,10 @@ private val facets = listOf(
     "genre" to "GENRES",
     "playlist" to "PLAYLISTS",
     "collection" to "COLLECTIONS",
+    "history" to "HISTORY",
 )
 
-private fun facetPlural(facet: String) = facets.firstOrNull { it.first == facet }?.second ?: "TRACKS"
+private fun facetPlural(facet: String) = if (facet == "history") "SESSIONS" else facets.firstOrNull { it.first == facet }?.second ?: "TRACKS"
 
 /**
  * Browse strip: turns the track list into a list of artists, labels,
@@ -1834,6 +1846,10 @@ private fun TrackRow(
     offline: Boolean?,
     referenceKey: CamelotKey?,
     keyCamelot: Boolean,
+    /** Played for 30 s this session (T-069): dimmed with a check. */
+    played: Boolean,
+    /** Play time (ms) inside an open HISTORY session, else 0. */
+    playedAt: Long,
     artDir: File,
     artGeneration: Int,
     previewEnabled: Boolean,
@@ -1857,6 +1873,7 @@ private fun TrackRow(
             .fillMaxWidth()
             .background(if (isSelected || ticked) Palette.PanelHigh else Palette.Panel)
             .clickable { onSelect() }
+            .alpha(if (played) 0.5f else 1f)
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1880,6 +1897,18 @@ private fun TrackRow(
                     fontSize = 9.sp,
                     modifier = Modifier.width(14.dp),
                 )
+            }
+            if (playedAt > 0L) {
+                Text(
+                    java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(playedAt)),
+                    color = Palette.TextDim,
+                    fontSize = 11.sp,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.width(42.dp),
+                )
+            }
+            if (played) {
+                Text("\u2713", color = Palette.Accent, fontSize = 12.sp, modifier = Modifier.width(16.dp))
             }
             Text(
                 track.title,
