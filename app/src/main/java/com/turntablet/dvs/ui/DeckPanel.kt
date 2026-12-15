@@ -88,6 +88,39 @@ private fun Pill(
 }
 
 @Composable
+private fun GridPill(
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val tap by rememberUpdatedState(onClick)
+    val long by rememberUpdatedState(onLongClick)
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) accent.copy(alpha = 0.22f) else Palette.PanelHigh)
+            .border(1.dp, if (selected) accent else Palette.Border, RoundedCornerShape(6.dp))
+            .pointerInput(enabled) {
+                if (enabled) detectTapGestures(onTap = { tap() }, onLongPress = { long() })
+            }
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) accent else if (enabled) Palette.Text else Palette.TextDim,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun RepeatPill(
     label: String,
     modifier: Modifier = Modifier,
@@ -149,6 +182,9 @@ fun DeckPanel(
     onLoopOut: () -> Unit,
     onRecue: () -> Unit,
     onSetGridHere: () -> Unit,
+    gridLabel: String,
+    onGridTap: () -> Unit,
+    onGridLong: () -> Unit,
     onTapTempo: () -> Unit,
     tapBpm: Double,
     tapCount: Int,
@@ -305,6 +341,10 @@ fun DeckPanel(
                 Modifier.weight(1f),
                 enabled = deck.loaded && deck.bpm > 0,
             ) { onSetGridHere() }
+            // Two-step grid: tap on a downbeat ("1.1"), then on a later bar
+            // line ("2.1"); long-press the second step to pick a longer span.
+            GridPill(gridLabel, gridLabel != "GRID", accent, Modifier.weight(1f),
+                enabled = deck.loaded, onClick = onGridTap, onLongClick = onGridLong)
             // Tap tempo. The label carries the running estimate so there is
             // something to watch settle while tapping.
             Pill(

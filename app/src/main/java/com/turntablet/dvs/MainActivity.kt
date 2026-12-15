@@ -627,6 +627,10 @@ private fun DeckPanelFor(vm: DjViewModel, index: Int, modifier: Modifier = Modif
         onAutoLoop = { vm.autoLoop(index, it) },
         onBeatJump = { vm.beatJump(index, it) },
         onSetGridHere = { vm.setGridHere(index) },
+        gridLabel = vm.gridMarks[index]?.takeIf { it.trackId == vm.decks[index].track?.id }
+            ?.let { "${vm.gridTargetBar(index)}.1" } ?: "1.1",
+        onGridTap = { vm.gridTap(index) },
+        onGridLong = { vm.cycleGridBar(index) },
         onTapTempo = { vm.tapTempo(index) },
         tapBpm = if (vm.tapDeck == index) vm.tapBpm else 0.0,
         tapCount = if (vm.tapDeck == index) vm.tapCount else 0,

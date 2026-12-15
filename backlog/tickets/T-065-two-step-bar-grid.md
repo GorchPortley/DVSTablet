@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | S | sonnet | low | tab | — |
+| NEEDS-HW-TEST | P1 | S | sonnet | low | tab | — |
 
 **Files you may touch:** `app/src/main/java/com/turntablet/dvs/ui/DeckPanel.kt`,
 `app/src/main/java/com/turntablet/dvs/DjViewModel.kt`, `app/src/main/java/com/turntablet/dvs/MainActivity.kt` (wiring),
@@ -36,8 +36,13 @@ gets the tempo and grid from that."
 ## Acceptance
 - [ ] On a track with no grid, 1.1 then 2.1 produces a grid whose lines sit on the beats.
 - [ ] 1.1 then 9.1 gives a more precise BPM than 2.1 on the same track.
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. INT mode on a track with no BPM: tap GRID on the first downbeat, then on the next bar's downbeat. The BPM appears and the grid lines sit on the kicks.
 2. Repeat with long-press to 9.1: BPM matches the true tempo to two decimals.
+
+## Implementation notes (2026-12-14, Sonnet 5.5)
+- Files changed: DjViewModel.kt (gridTap, cycleGridBar, gridMarks/gridBars), DeckPanel.kt (GridPill + params), MainActivity.kt (wiring).
+- Build: BUILD SUCCESSFUL; tools/test.ps1 70 passed.
+- Deviations from the ticket: new GRID pill beside SET 1 (SET 1 kept). "Cancel within 300 ms" interpreted as a second tap <300 ms after tap 1 cancels; track change also cancels (label resets and mark ignored), 60 s idle clears. Saves via applyGrid (same path as nudges/TAP). Whole-BPM snap within 0.05 applied. LibraryPane not touched.
