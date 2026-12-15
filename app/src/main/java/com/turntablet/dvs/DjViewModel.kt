@@ -126,9 +126,22 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     val library = Library(app)
     private val cache = PcmCache(app)
     private val plexPrefs = PlexPrefs(app)
-    private val plexApi = PlexApi(plexPrefs.clientId)
+    private val plexThumbs = com.turntablet.dvs.data.PlexThumbs(app)
+    private val plexApi = PlexApi(plexPrefs.clientId, plexThumbs)
     private val plexStore = PlexStore(app)
     private val settings = Settings(app)
+
+    init {
+        // Plex covers: the thumb paths saved at sync, fetched on demand off the main thread.
+        AlbumArt.remote = object : AlbumArt.Remote {
+            override fun thumbFor(key: String) = plexThumbs.thumbFor(key)
+            override fun fetch(thumb: String): ByteArray? {
+                val base = plexPrefs.base.takeIf { it.isNotEmpty() } ?: return null
+                val token = plexPrefs.server?.token ?: return null
+                return plexApi.photo(base, token, thumb)
+            }
+        }
+    }
 
     /** USB MIDI controllers (T-039); actions arrive through [ViewModelControls]. */
     val controller = com.turntablet.dvs.control.ControllerHost(
@@ -2428,6 +2441,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                 plex = plex.copy(busy = false, status = msg, connected = plexPrefs.base.isNotEmpty())
                 scanStatus = msg
                 crates = crateList
+                artGeneration++
                 refreshSources()
                 refreshLibrary()
             }
