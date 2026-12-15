@@ -33,6 +33,23 @@ inline int cueZoneForDrop(double jumpSeconds, double recordSeconds) {
     return static_cast<int>(z);
 }
 
+// Quantize (T-072). The grid is firstBeat + n * beatLen. Pure, for the
+// host test.
+
+// The beat nearest to `t`; `t` itself with no grid.
+inline double snapToBeat(double t, double firstBeat, double beatLen) {
+    if (!(beatLen > 0.0)) return t;
+    return firstBeat + std::floor((t - firstBeat) / beatLen + 0.5) * beatLen;
+}
+
+// The first beat strictly ahead of `t` in the direction of play, so a
+// quantized jump always has a boundary still to come.
+inline double nextBeatBoundary(double t, bool forward, double firstBeat, double beatLen) {
+    const double n = (t - firstBeat) / beatLen;
+    const double k = forward ? std::floor(n) + 1.0 : std::ceil(n) - 1.0;
+    return firstBeat + k * beatLen;
+}
+
 enum class DeckMode {
     Absolute,  // needle position maps to track position - full needle drop
     Relative,  // only speed is taken from the record; needle drops ignored
@@ -98,7 +115,12 @@ public:
     void setCuePoint(int index, double trackSeconds);
     void clearCuePoint(int index);
     double cuePoint(int index) const;
+    // With quantize on and the deck playing in REL or INT, the jump waits
+    // for the next beat boundary (see collect()); otherwise it is immediate.
     void jumpToCue(int index);
+
+    // T-072 quantize, one app-wide setting applied to every deck.
+    void setQuantize(bool on) { quantize_.store(on, std::memory_order_relaxed); }
 
     // T-067 needle-drop cue zones; only acts in Relative mode.
     void setCueZones(bool on) { cueZones_.store(on, std::memory_order_relaxed); }
@@ -177,6 +199,11 @@ private:
     bool zoneArmed_ = false;
     std::atomic<int> zoneJumps_{0};
     std::atomic<int> lastZone_{-1};
+
+    std::atomic<bool> quantize_{false};
+    // Track seconds of a quantized cue jump waiting for the next beat, or
+    // -1 for none. Set by the UI thread, taken by collect().
+    std::atomic<double> pendingCue_{-1.0};
 
     bool loopEnabled_ = false;
     double loopIn_ = 0.0;

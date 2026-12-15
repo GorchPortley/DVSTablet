@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P2 | M | opus | medium | yes | — |
+| NEEDS-HW-TEST | P2 | M | opus | medium | yes | — |
 
 **Files you may touch:** `app/src/main/cpp/player.h`, `app/src/main/cpp/player.cpp`,
 `app/src/main/cpp/engine.cpp`, `app/src/main/cpp/jni_bridge.cpp` + `NativeEngine.kt` (grep first, rule 7),
@@ -28,8 +28,21 @@ playing waits for the beat so the jump stays in phase.
 ## Acceptance
 - [ ] Q on: a cue set off-beat lands on the nearest beat line on the waveform (T-063 flags).
 - [ ] Q on, INT playing: triggering a cue jumps on the next beat with no phase slip against the other deck.
-- [ ] Q off: unchanged. Standard build passes.
+- [ ] Q off: unchanged (needs hardware). Standard build passes (BUILD SUCCESSFUL).
 
 ## Hardware test (Adrian)
 1. Q on, both decks synced by ear in INT/REL. Hammer hot cue 1 on one deck in time: it never drifts off the beat.
 2. Set a cue slightly late: the flag snaps onto the beat line.
+
+## Implementation notes (2026-12-14, claude-opus-5-5)
+- Files changed: player.h/.cpp (pure `snapToBeat`/`nextBeatBoundary`; `quantize_` + atomic `pendingCue_`;
+  collect() splits the block at the next beat and lands at cue + overshoot), jni_bridge.cpp +
+  NativeEngine.kt (`nativeSetQuantize`, grepped first), DjViewModel.kt (`quantize`/`enableQuantize`,
+  snapped `setCue`, manual loop IN/OUT), DeckPanel.kt (Q pill on the CUES header, app-wide),
+  Settings.kt (`QUANTIZE`), new host test app/src/test/cpp/quantize_test.cpp (passes).
+- Build: BUILD SUCCESSFUL
+- Deviations from the ticket: engine.cpp not needed. Auto-loops were already grid-snapped natively
+  regardless of Q, so left as is. A pending jump fires immediately if the deck stops, leaves REL/INT
+  or loses its grid before the beat; any other seek cancels it. DeckPanel reads the VM via
+  `viewModel()` (as SetupSheet does) so MainActivity.kt was not touched. New test file added at the
+  coordinator's request.

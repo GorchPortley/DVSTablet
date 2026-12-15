@@ -103,6 +103,8 @@ object NativeEngine {
     external fun nativeSetMode(deck: Int, mode: Int)
     /** T-067: needle-drop cue zones in REL mode, for every deck. */
     external fun nativeSetCueZones(on: Boolean)
+    /** T-072: quantized hot cue triggers in REL/INT, for every deck. */
+    external fun nativeSetQuantize(on: Boolean)
     external fun nativeSetInternalPitch(deck: Int, p: Double)
     external fun nativeCueTo(deck: Int, seconds: Double)
     external fun nativeSetCue(deck: Int, index: Int, seconds: Double)

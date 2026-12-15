@@ -46,6 +46,7 @@ void Player::setTrack(Track* t) {
     haveTarget_ = false;
     syncPitch_ = 1.0;
     timecodeDisconnected_ = false;
+    pendingCue_.store(-1.0, std::memory_order_relaxed);
     clearLoop();
 }
 
@@ -240,6 +241,16 @@ void Player::collect(float* out, unsigned frames) {
     const double effPitch = pitch_ * syncPitch_;
     const double step = sampleDt_ * effPitch;
 
+    // A quantized cue jump (T-072) waits for the next beat below. If the
+    // deck has since stopped, left REL/INT or lost its grid, there is no
+    // beat to wait for: jump now, as an unquantized trigger would.
+    double pending = pendingCue_.load(std::memory_order_acquire);
+    if (pending >= 0.0 &&
+        (mode_ == DeckMode::Absolute || bpm_ <= 0.0 || std::fabs(pitch_) <= kSyncPitch)) {
+        cueTo(pending);
+        pending = -1.0;
+    }
+
     // Not moving and silent at both ends of the block (a stopped deck, an
     // idle preview): the interpolator would only multiply by zero.
     if (step == 0.0 && volume_ == 0.0 && targetVolume == 0.0) {
@@ -271,6 +282,21 @@ void Player::collect(float* out, unsigned frames) {
             }
         }
 
+        // Likewise stop at the beat a pending quantized jump waits for.
+        bool fire = false;
+        double beatAt = 0.0;
+        if (pending >= 0.0 && std::fabs(step) > 1e-12) {
+            const double trackPos = position_ - offset_;
+            beatAt = nextBeatBoundary(trackPos, step > 0.0, firstBeat_, 60.0 / bpm_);
+            const double toBeat = (beatAt - trackPos) / step;
+            if (toBeat <= static_cast<double>(chunk)) {
+                unsigned beatChunk = static_cast<unsigned>(std::ceil(toBeat));
+                if (beatChunk == 0) beatChunk = 1;
+                if (beatChunk < chunk) chunk = beatChunk;
+                fire = true;
+            }
+        }
+
         const double chunkEndVol =
             volume_ + (targetVolume - volume_) * (double(done + chunk) / frames);
 
@@ -279,6 +305,13 @@ void Player::collect(float* out, unsigned frames) {
         position_ += step * chunk;
         vol = chunkEndVol;
         done += chunk;
+
+        if (fire) {
+            // Land as far past the cue as we are past the beat, so the
+            // phase carries through the jump to the sample.
+            cueTo(pending + (position_ - offset_ - beatAt));
+            pending = -1.0;
+        }
 
         // Wrap by moving the record-to-track mapping, so the record keeps
         // turning forwards while the track repeats. Whole loop lengths are
@@ -296,6 +329,8 @@ void Player::collect(float* out, unsigned frames) {
 }
 
 void Player::cueTo(double trackSeconds) {
+    // Any seek supersedes a quantized jump still waiting for its beat.
+    pendingCue_.store(-1.0, std::memory_order_relaxed);
     // A seek outside an active loop leaves the loop rather than being
     // snapped straight back into it by the wrap.
     if (loopEnabled_ && (trackSeconds < loopIn_ || trackSeconds >= loopOut_)) {
@@ -324,6 +359,17 @@ double Player::cuePoint(int index) const {
 void Player::jumpToCue(int index) {
     const double p = cuePoint(index);
     if (p < 0.0) return;
+    // Quantized: in REL/INT with the deck moving, collect() makes the jump
+    // on the next beat. ABS takes its position from the record and a
+    // stopped deck has no beat to wait for, so both jump now as before.
+    const bool moving = mode_ == DeckMode::Internal
+                            ? playing_ && internalPitch_ != 0.0
+                            : std::fabs(pitch_) > kSyncPitch;
+    if (quantize_.load(std::memory_order_relaxed) && bpm_ > 0.0 &&
+        mode_ != DeckMode::Absolute && moving) {
+        pendingCue_.store(p, std::memory_order_release);
+        return;
+    }
     cueTo(p);
 }
 
