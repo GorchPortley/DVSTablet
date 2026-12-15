@@ -36,7 +36,10 @@ import androidx.compose.ui.unit.Dp
 import com.turntablet.dvs.data.AlbumArt
 import java.io.File
 import androidx.compose.foundation.Canvas
+import com.turntablet.dvs.data.CamelotKey
 import com.turntablet.dvs.data.Crate
+import com.turntablet.dvs.data.KeyMatch
+import com.turntablet.dvs.data.Keys
 import com.turntablet.dvs.data.Group
 import com.turntablet.dvs.data.SmartCrate
 import com.turntablet.dvs.data.Source
@@ -131,6 +134,10 @@ fun LibraryPane(
     onRemoveFromCrate: () -> Unit = {},
     /** File the highlighted track into a crate and remove it from the open one. */
     onMoveToCrate: (Crate) -> Unit = {},
+    /** Key of the playing deck, and whether the KEY column shows Camelot (T-071). */
+    referenceKey: CamelotKey? = null,
+    keyCamelot: Boolean = true,
+    onToggleKeyFormat: () -> Unit = {},
     artDir: File,
     artGeneration: Int,
     previewTrack: TrackEntry?,
@@ -441,7 +448,11 @@ fun LibraryPane(
             Spacer(Modifier.width(36.dp))
             Text("TITLE", Modifier.weight(3f), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("ARTIST", Modifier.weight(2f), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-            Text("KEY", Modifier.width(44.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            Text(
+                if (keyCamelot) "KEY" else "NOTE",
+                Modifier.width(44.dp).clickable { onToggleKeyFormat() },
+                Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold,
+            )
             Text("BPM", Modifier.width(52.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("E", Modifier.width(20.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             Text("CUES", Modifier.width(32.dp), Palette.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
@@ -479,6 +490,8 @@ fun LibraryPane(
                         selectMode = selectMode,
                         ticked = selectMode && selection.any { it.id == t.id },
                         offline = if (t.isPlex) t.key in offlineKeys else null,
+                        referenceKey = referenceKey,
+                        keyCamelot = keyCamelot,
                         artDir = artDir,
                     artGeneration = artGeneration,
                     previewEnabled = previewEnabled,
@@ -1819,6 +1832,8 @@ private fun TrackRow(
     ticked: Boolean,
     /** null for a local file; for a Plex track, whether its file is on the tablet. */
     offline: Boolean?,
+    referenceKey: CamelotKey?,
+    keyCamelot: Boolean,
     artDir: File,
     artGeneration: Int,
     previewEnabled: Boolean,
@@ -1826,6 +1841,17 @@ private fun TrackRow(
     onSelect: () -> Unit,
     onLoad: (Int) -> Unit,
 ) {
+    // Tint by harmonic match with the playing deck; untinted when nothing plays.
+    val keyColor = run {
+        val k = Keys.parse(track.musicalKey)
+        if (track.musicalKey.isBlank()) Palette.TextDim
+        else if (referenceKey == null || k == null) Palette.Accent
+        else when (Keys.match(referenceKey, k)) {
+            KeyMatch.FULL -> Palette.Accent
+            KeyMatch.WEAK -> Palette.Accent.copy(alpha = 0.5f)
+            KeyMatch.NONE -> Palette.TextDim
+        }
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1875,9 +1901,9 @@ private fun TrackRow(
             // Only rekordbox supplies a key; files imported from a folder
             // have none, so an em dash rather than a blank keeps the column
             // from looking broken.
-            track.musicalKey.ifBlank { "—" },
+            if (track.musicalKey.isBlank()) "—" else Keys.display(track.musicalKey, keyCamelot),
             Modifier.width(44.dp),
-            if (track.musicalKey.isNotBlank()) Palette.Accent else Palette.TextDim,
+            keyColor,
             fontSize = 11.sp,
             fontFamily = FontFamily.Monospace,
             maxLines = 1,
