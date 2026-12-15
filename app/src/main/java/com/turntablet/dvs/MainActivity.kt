@@ -39,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.getValue
@@ -262,11 +263,14 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
     Column(Modifier.fillMaxSize()) {
 
         // ---- top bar ----
+        // T-078: every chip is TOP_CHIP tall; groups are 16 dp apart, chips
+        // within a group 4 dp.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .height(48.dp)
                 .background(Palette.Panel)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
+                .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -275,50 +279,43 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Black,
             )
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
             Box(
                 Modifier
-                    .clip(RoundedCornerShape(4.dp))
+                    .height(TOP_CHIP)
+                    .clip(RoundedCornerShape(6.dp))
                     .background(
                         if (vm.audio.connected) Palette.Accent.copy(alpha = 0.18f)
                         else Palette.Danger.copy(alpha = 0.18f),
                     )
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .border(
+                        1.dp,
+                        if (vm.audio.connected) Palette.Accent else Palette.Danger,
+                        RoundedCornerShape(6.dp),
+                    )
+                    .padding(horizontal = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Text(
                     if (vm.audio.connected) vm.audio.name else "NO AUDIO DEVICE",
                     color = if (vm.audio.connected) Palette.Accent else Palette.Danger,
-                    fontSize = 10.sp,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(16.dp))
 
             // The library needs the whole screen to be usable once it has
             // more than a handful of tracks, so it is a view of its own
             // rather than a strip squeezed under the decks.
             listOf(false to "MIX", true to "LIBRARY").forEach { (wantLibrary, label) ->
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            if (libraryView == wantLibrary) Palette.Accent.copy(alpha = 0.22f)
-                            else Palette.PanelHigh,
-                        )
-                        .clickable {
-                            vm.showLibrary(wantLibrary)
-                            // Pick up anything dropped on the tablet since
-                            // the last look, without a manual re-import.
-                            if (wantLibrary) vm.rescanFolders()
-                        }
-                        .padding(horizontal = 14.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        label,
-                        color = if (libraryView == wantLibrary) Palette.Accent else Palette.TextDim,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
+                TopChip(label, libraryView == wantLibrary) {
+                    vm.showLibrary(wantLibrary)
+                    // Pick up anything dropped on the tablet since
+                    // the last look, without a manual re-import.
+                    if (wantLibrary) vm.rescanFolders()
                 }
                 Spacer(Modifier.width(4.dp))
             }
@@ -326,39 +323,17 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             Spacer(Modifier.weight(1f))
 
             com.turntablet.dvs.ui.RecordBar() // T-075
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(16.dp))
 
+            Text("ZOOM", color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.width(8.dp))
             listOf(4.0 to "4s", 8.0 to "8s", 16.0 to "16s", 32.0 to "32s").forEach { (z, label) ->
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(
-                            if (zoomSeconds == z) Palette.Accent.copy(alpha = 0.2f)
-                            else Palette.PanelHigh,
-                        )
-                        .clickable { vm.selectZoom(z) }
-                        .padding(horizontal = 8.dp, vertical = 5.dp),
-                ) {
-                    Text(
-                        label,
-                        color = if (zoomSeconds == z) Palette.Accent else Palette.TextDim,
-                        fontSize = 10.sp,
-                    )
-                }
+                TopChip(label, zoomSeconds == z) { vm.selectZoom(z) }
                 Spacer(Modifier.width(4.dp))
             }
 
-            Spacer(Modifier.width(8.dp))
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Palette.PanelHigh)
-                    .border(1.dp, Palette.Border, RoundedCornerShape(5.dp))
-                    .clickable { showSetup = true }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                Text("SETUP", color = Palette.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-            }
+            Spacer(Modifier.width(12.dp))
+            TopChip("⚙ SETUP", false) { showSetup = true }
         }
 
         if (!libraryView) {
@@ -374,7 +349,7 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             // ---- decks ----
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 for (i in 0 until DjViewModel.NUM_DECKS) {
                     // Internal mixer mode (T-041): the mixer sits between the decks.
@@ -636,10 +611,10 @@ private fun DeckWaveforms(
         OverviewWaveform(
             deck = deck,
             accent = Palette.deck(index),
-            modifier = Modifier.fillMaxWidth().height(30.dp),
+            modifier = Modifier.fillMaxWidth().height(32.dp),
             onSeek = { seconds -> NativeEngine.nativeCueTo(index, seconds) },
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(4.dp))
     }
 }
 
@@ -647,16 +622,28 @@ private fun DeckWaveforms(
  * One deck's control panel. The callbacks capture only the deck index (and
  * the view model), so they are identical from frame to frame and the pills
  * and cue buttons are skipped; anything needing live deck state reads
- * vm.decks[index] when it is called.
+ * vm.decks[index] when it is called. vm.decks itself is read only through
+ * derived state and the panel's small readouts (T-078), so the 30 Hz poll
+ * does not recompose this function or the panel body.
  */
 @Composable
 private fun DeckPanelFor(vm: DjViewModel, index: Int, modifier: Modifier = Modifier) {
+    val canDouble by remember(index) {
+        derivedStateOf { vm.decks.any { it.index != index && it.loaded && !it.loading && it.track != null } }
+    }
+    val gridLabel by remember(index) {
+        derivedStateOf {
+            vm.gridMarks[index]?.takeIf { it.trackId == vm.decks[index].track?.id }
+                ?.let { "${vm.gridTargetBar(index)}.1" } ?: "1.1"
+        }
+    }
     DeckPanel(
-        deck = vm.decks[index],
+        index = index,
+        deck = { vm.decks[index] },
         onLoadRequested = {
             vm.selectedTrack?.let { vm.loadToDeck(index, it) }
         },
-        canDouble = vm.decks.any { it.index != index && it.loaded && !it.loading && it.track != null },
+        canDouble = canDouble,
         onDouble = { vm.instantDouble(index) },
         onModeChange = { vm.setMode(index, it) },
         onCueTap = { vm.jumpToCue(index, it) },
@@ -667,8 +654,9 @@ private fun DeckPanelFor(vm: DjViewModel, index: Int, modifier: Modifier = Modif
         onAutoLoop = { vm.autoLoop(index, it) },
         onBeatJump = { vm.beatJump(index, it) },
         onSetGridHere = { vm.setGridHere(index) },
-        gridLabel = vm.gridMarks[index]?.takeIf { it.trackId == vm.decks[index].track?.id }
-            ?.let { "${vm.gridTargetBar(index)}.1" } ?: "1.1",
+        gridLabel = gridLabel,
+        // Highlighted only while the first grid tap is armed.
+        gridArmed = gridLabel != "1.1",
         onGridTap = { vm.gridTap(index) },
         onGridLong = { vm.cycleGridBar(index) },
         onTapTempo = { vm.tapTempo(index) },
@@ -757,5 +745,31 @@ private fun NowPlayingStrip(vm: DjViewModel) {
                 }
             }
         }
+    }
+}
+
+/** Height of every top bar control (T-078), so the bar reads as one line. */
+private val TOP_CHIP = 36.dp
+
+/** A top bar toggle: MIX / LIBRARY, zoom, SETUP. */
+@Composable
+private fun TopChip(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        modifier
+            .height(TOP_CHIP)
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (selected) Palette.Accent.copy(alpha = 0.22f) else Palette.PanelHigh)
+            .border(1.dp, if (selected) Palette.Accent else Palette.Border, RoundedCornerShape(6.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) Palette.Accent else Palette.Text,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+        )
     }
 }
