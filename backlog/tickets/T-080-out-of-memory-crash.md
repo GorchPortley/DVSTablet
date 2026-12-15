@@ -52,3 +52,11 @@ The 512 MB Java heap was full: something grows without bound (or one huge alloca
 - Heap after the fix is not measured: installing is not allowed this session. Acceptance 2 is left for the hardware test. Quick check: background the app for 2 min, then `adb shell dumpsys meminfo com.turntablet.dvs | grep "Dalvik Heap"`. It should stay near 8 MB, not climb ~40 MB/min.
 - Build: BUILD SUCCESSFUL
 - Deviations from the ticket: suspects in step 2 (backup, history, library queries) were not changed; measurement pointed at the stopped-UI poll writes instead.
+
+## Measured after the fix (2026-12-14, onn, app in background via HOME, dumpsys meminfo)
+Dalvik heap alloc: foreground ~11 MB; background +1 min ~45 MB, +2 min ~49 MB, +3 min ~80 MB,
++4 min ~85 MB, +5 min ~90 MB (test stopped by Adrian). Before the fix it grew ~39 MB/min without
+end; now ~5 MB/min after the first minute. Much slower, but still growing: at that rate 512 MB is
+reached in roughly 1.5 h in the background. Follow-up needed: find what else accumulates while
+stopped (candidates: the still-running poll loop's non-display work, history/key-reference
+updates, recorder status, Plex/offline jobs) - ideally with a heap dump from a debuggable build.
