@@ -441,6 +441,18 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         settings.putBool(Settings.LIBRARY_VIEW, on)
     }
 
+    /**
+     * T-083: open control tab per deck in the stacked mix layout, as the
+     * tab's ordinal (ui.DeckTab). Kept here so it survives MIX/LIBRARY switches.
+     */
+    val deckTabs = mutableStateListOf(*IntArray(NUM_DECKS).toTypedArray())
+
+    fun selectDeckTab(deck: Int, tab: Int) {
+        if (deck !in 0 until NUM_DECKS) return
+        deckTabs[deck] = tab
+        settings.putInt(Settings.DECK_TAB + deck, tab)
+    }
+
     fun selectZoom(seconds: Double) {
         zoomSeconds = seconds
         settings.putInt(Settings.ZOOM_SECONDS, seconds.toInt())
@@ -551,6 +563,7 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         blockFrames = settings.getInt(Settings.BLOCK_FRAMES, blockFrames)
 
         libraryView = settings.getBool(Settings.LIBRARY_VIEW, false)
+        for (i in 0 until NUM_DECKS) deckTabs[i] = settings.getInt(Settings.DECK_TAB + i, 0)
         zoomSeconds = settings.getInt(Settings.ZOOM_SECONDS, 8).toDouble()
         savedScrollIndex = settings.getInt(Settings.LIBRARY_SCROLL, 0)
         facet = settings.getString(Settings.LIBRARY_FACET, facet)

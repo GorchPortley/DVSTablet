@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -273,11 +274,26 @@ fun DeckPanel(
     tapBpm: Double,
     tapCount: Int,
     modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+    headerBelow: Boolean = false,
+    tab: Int = 0,
+    onTabSelect: (Int) -> Unit = {},
 ) {
     val accent = Palette.deck(index)
     val deckNow by rememberUpdatedState(deck)
     val s by remember { derivedStateOf { deckNow().slow() } }
     val vm: DjViewModel = viewModel()
+
+    if (stacked) {
+        StackedDeckControls(
+            index, deck, s, vm, accent, headerBelow, DeckTab.of(tab), onTabSelect,
+            onLoadRequested, canDouble, onDouble, onModeChange, onCueTap, onCueLongPress,
+            onAutoLoop, onBeatJump, onTogglePlay, onPitch, onClearLoop, loopInSet, onLoopIn,
+            onLoopOut, onRecue, onSetGridHere, gridLabel, gridArmed, onGridTap, onGridLong,
+            onTapTempo, tapBpm, tapCount, modifier,
+        )
+        return
+    }
 
     Column(
         modifier = modifier
@@ -475,6 +491,367 @@ fun DeckPanel(
                         ) { onPitch(pct) }
                     }
                 }
+        }
+    }
+}
+
+/**
+ * The control tabs of the stacked layout (T-083), in display order. A new tab
+ * is one entry here plus its branch in [StackedDeckControls]'s `when`; the
+ * saved choice is the ordinal, so append rather than reorder.
+ */
+enum class DeckTab(val label: String) {
+    CUES("CUES"),
+    LOOP("LOOP"),
+    TEMPO("TEMPO"),
+    GRID("GRID");
+
+    companion object {
+        fun of(ordinal: Int): DeckTab = entries.getOrElse(ordinal) { CUES }
+    }
+}
+
+private val HeaderHeight = 60.dp
+private val TabBarHeight = 44.dp
+/** Every tab's content is this tall, so switching tabs never resizes the block. */
+private val TabContentHeight = 56.dp
+
+/**
+ * A deck's controls in the stacked DVS layout (T-083): one header row (track,
+ * time, BPM, key, vinyl mode, status, scope, LOAD/DOUBLE) on the side nearest
+ * the deck's waveforms, then a tab bar and one fixed-height row of controls.
+ * Same recomposition rules as [DeckPanel]: [deck] is read only in the small
+ * readouts; everything else comes from the derived [s].
+ */
+@Composable
+private fun StackedDeckControls(
+    index: Int,
+    deck: () -> DeckUi,
+    s: DeckSlow,
+    vm: DjViewModel,
+    accent: Color,
+    headerBelow: Boolean,
+    tab: DeckTab,
+    onTabSelect: (Int) -> Unit,
+    onLoadRequested: () -> Unit,
+    canDouble: Boolean,
+    onDouble: () -> Unit,
+    onModeChange: (Int) -> Unit,
+    onCueTap: (Int) -> Unit,
+    onCueLongPress: (Int) -> Unit,
+    onAutoLoop: (Double) -> Unit,
+    onBeatJump: (Double) -> Unit,
+    onTogglePlay: () -> Unit,
+    onPitch: (Double) -> Unit,
+    onClearLoop: () -> Unit,
+    loopInSet: Boolean,
+    onLoopIn: () -> Unit,
+    onLoopOut: () -> Unit,
+    onRecue: () -> Unit,
+    onSetGridHere: () -> Unit,
+    gridLabel: String,
+    gridArmed: Boolean,
+    onGridTap: () -> Unit,
+    onGridLong: () -> Unit,
+    onTapTempo: () -> Unit,
+    tapBpm: Double,
+    tapCount: Int,
+    modifier: Modifier,
+) {
+    val header: @Composable () -> Unit = {
+        StackedHeader(index, deck, s, vm, accent, onLoadRequested, canDouble, onDouble, onModeChange)
+    }
+    val tabs: @Composable () -> Unit = {
+        DeckTabBar(
+            tab,
+            accent,
+            busy = { t ->
+                when (t) {
+                    DeckTab.LOOP -> s.loopEnabled || loopInSet
+                    DeckTab.GRID -> gridArmed || tapCount > 0
+                    else -> false
+                }
+            },
+            onTabSelect,
+        )
+    }
+    val tall = Modifier.fillMaxHeight()
+    val content: @Composable () -> Unit = {
+        Row(
+            Modifier.fillMaxWidth().height(TabContentHeight),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            when (tab) {
+                DeckTab.CUES -> {
+                    // ---- hot cues: one row of eight, each in its T-063 colour ----
+                    val onHold: (Int) -> Unit = { vm.holdCue(index, it) }
+                    val onRelease: (Int) -> Unit = { vm.releaseCue(index, it) }
+                    for (i in 0 until 8) {
+                        CueButton(i, s.cues.getOrElse(i) { -1.0 }, Modifier.weight(1f),
+                            onCueTap, onCueLongPress, s.slip, onHold, onRelease)
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    // T-072 quantize. One app-wide setting; every deck shows it.
+                    Pill("Q", vm.quantize, accent, Modifier.width(80.dp).then(tall)) {
+                        vm.enableQuantize(!vm.quantize)
+                    }
+                    // T-073 slip, per deck. ABS takes its position from the record,
+                    // so slip has nothing to do there.
+                    val slipUsable = s.mode != NativeEngine.MODE_ABSOLUTE
+                    Pill("SLIP", slipUsable && vm.slipDecks.getOrElse(index) { false }, accent,
+                        Modifier.width(80.dp).then(tall), enabled = slipUsable) { vm.toggleSlip(index) }
+                }
+                DeckTab.LOOP -> {
+                    SubLabel("LOOP")
+                    listOf(1.0, 2.0, 4.0, 8.0, 16.0).forEach { beats ->
+                        Pill(
+                            beats.roundToInt().toString(),
+                            s.loopEnabled && s.bpm > 0 && abs(s.loopLength - beats * 60.0 / s.bpm) < 0.02,
+                            accent,
+                            Modifier.weight(1f).then(tall),
+                            enabled = s.bpm > 0,
+                        ) { onAutoLoop(beats) }
+                    }
+                    Pill("OFF", !s.loopEnabled, accent, Modifier.weight(1f).then(tall)) { onClearLoop() }
+                    Pill("IN", loopInSet, accent, Modifier.weight(1f).then(tall), enabled = s.loaded) { onLoopIn() }
+                    Pill("OUT", false, accent, Modifier.weight(1f).then(tall), enabled = s.loaded) { onLoopOut() }
+                    Spacer(Modifier.width(12.dp))
+                    // Absolute mode ties the track to the record, so there is nothing to jump.
+                    val canJump = s.bpm > 0 && s.mode != 0
+                    SubLabel("JUMP", if (canJump) null else "rel/int")
+                    listOf(-16.0, -8.0, -4.0, -1.0, 1.0, 4.0, 8.0, 16.0).forEach { beats ->
+                        Pill(
+                            (if (beats > 0) "+" else "") + beats.roundToInt().toString(),
+                            false,
+                            accent,
+                            Modifier.weight(1f).then(tall),
+                            enabled = canJump,
+                        ) { onBeatJump(beats) }
+                    }
+                }
+                DeckTab.TEMPO -> {
+                    // Only Internal has a transport of its own; in the vinyl modes
+                    // the record is the transport.
+                    val internal = s.mode == NativeEngine.MODE_INTERNAL
+                    SubLabel("TEMPO", if (internal) null else "int only")
+                    Pill(
+                        if (s.playing && internal) "PAUSE" else "PLAY",
+                        s.playing && internal,
+                        accent,
+                        Modifier.weight(1.4f).then(tall),
+                        enabled = s.loaded,
+                    ) { onTogglePlay() }
+                    listOf("-4" to -4.0, "-1" to -1.0, "-.1" to -0.1, "0" to 0.0, "+.1" to 0.1, "+1" to 1.0, "+4" to 4.0)
+                        .forEach { (label, pct) ->
+                            if (pct == 0.0) {
+                                // The readout doubles as RESET.
+                                PitchReset(internal, s.internalPitch, Modifier.weight(1.4f).then(tall)) { onPitch(0.0) }
+                            } else {
+                                RepeatPill(label, Modifier.weight(1f).then(tall), enabled = internal,
+                                    repeat = abs(pct) == 0.1) { onPitch(pct) }
+                            }
+                        }
+                    Spacer(Modifier.width(12.dp))
+                    // T-074 master tempo; long press picks MT quality for every deck.
+                    GridPill(
+                        if (vm.keyLockLight) "MT·L" else "MT",
+                        vm.keyLockDecks.getOrElse(index) { false },
+                        accent,
+                        Modifier.weight(1f).then(tall),
+                        onClick = { vm.toggleKeyLock(index) },
+                        onLongClick = { vm.toggleKeyLockQuality() },
+                    )
+                    Pill("RECUE", false, accent, Modifier.weight(1.2f).then(tall)) { onRecue() }
+                }
+                DeckTab.GRID -> {
+                    SubLabel("GRID")
+                    // Regridding on the fly: drops the "1" on whatever is playing now.
+                    Pill("SET 1", false, accent, Modifier.weight(1f).then(tall), enabled = s.loaded && s.bpm > 0) {
+                        onSetGridHere()
+                    }
+                    // Two-step grid: tap a downbeat ("1.1"), then a later bar line;
+                    // long-press the second step to pick a longer span.
+                    GridPill(gridLabel, gridArmed, accent, Modifier.weight(1f).then(tall),
+                        enabled = s.loaded, onClick = onGridTap, onLongClick = onGridLong)
+                    // Tap tempo; the label carries the running estimate.
+                    Pill(
+                        when {
+                            tapBpm > 0 && tapCount >= 2 -> "%.1f".format(tapBpm)
+                            tapCount > 0 -> "TAP $tapCount"
+                            else -> "TAP"
+                        },
+                        tapCount > 0,
+                        accent,
+                        Modifier.weight(1f).then(tall),
+                        enabled = s.loaded,
+                    ) { onTapTempo() }
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        "SET 1: the beat playing now is a downbeat.  1.1 / 2.1: tap two bar lines " +
+                            "(hold for a longer span).  TAP: tap along to measure the tempo.",
+                        color = Palette.TextDim,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(3f),
+                    )
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .background(Palette.Panel)
+            .border(1.dp, Palette.Border)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    ) {
+        if (headerBelow) {
+            tabs()
+            content()
+            Spacer(Modifier.height(RowGap))
+            LoadBar(deck, accent)
+            header()
+        } else {
+            header()
+            LoadBar(deck, accent)
+            Spacer(Modifier.height(RowGap))
+            tabs()
+            content()
+        }
+    }
+}
+
+/** A small label in front of a group of controls inside a tab. */
+@Composable
+private fun SubLabel(label: String, note: String? = null) {
+    Column(Modifier.width(LabelWidth)) {
+        Text(label, color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        if (note != null) {
+            Text(note, color = Palette.TextDim, fontSize = 8.sp, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+/** The stacked layout's always-visible header row. */
+@Composable
+private fun StackedHeader(
+    index: Int,
+    deck: () -> DeckUi,
+    s: DeckSlow,
+    vm: DjViewModel,
+    accent: Color,
+    onLoadRequested: () -> Unit,
+    canDouble: Boolean,
+    onDouble: () -> Unit,
+    onModeChange: (Int) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(HeaderHeight), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(accent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("${index + 1}", color = Palette.OnAccent, fontSize = 18.sp, fontWeight = FontWeight.Black)
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                s.track?.title ?: "— empty —",
+                color = Palette.Text,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                s.track?.artist?.takeIf { it.isNotBlank() } ?: "load a track",
+                color = Palette.TextDim,
+                fontSize = 12.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        TimeReadout(deck, accent)
+        Spacer(Modifier.width(16.dp))
+        BpmReadout(deck)
+        Spacer(Modifier.width(10.dp))
+        KeyChip(s.track, vm.keyCamelot)
+        Spacer(Modifier.width(16.dp))
+        Row(Modifier.width(192.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Pill("ABS", s.mode == NativeEngine.MODE_ABSOLUTE, accent, Modifier.weight(1f)) {
+                onModeChange(NativeEngine.MODE_ABSOLUTE)
+            }
+            Pill("REL", s.mode == NativeEngine.MODE_RELATIVE, accent, Modifier.weight(1f)) {
+                onModeChange(NativeEngine.MODE_RELATIVE)
+            }
+            Pill("INT", s.mode == NativeEngine.MODE_INTERNAL, accent, Modifier.weight(1f)) {
+                onModeChange(NativeEngine.MODE_INTERNAL)
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        StatusReadout(deck, accent, Modifier.width(170.dp))
+        Spacer(Modifier.width(8.dp))
+        ScopeReadout(deck, accent, Modifier.size(52.dp).clip(RoundedCornerShape(6.dp)))
+        Spacer(Modifier.width(12.dp))
+        Pill("DOUBLE", false, accent, Modifier.width(80.dp), enabled = canDouble) { onDouble() }
+        Spacer(Modifier.width(4.dp))
+        Pill("LOAD", false, accent, Modifier.width(64.dp)) { onLoadRequested() }
+    }
+}
+
+/**
+ * The tab switcher: a full-width bar on its own dark strip, deliberately not
+ * pill-shaped like the buttons. The open tab is filled with the deck colour
+ * in bold; the others are plain labels with an underline. [busy] puts a dot
+ * on a closed tab whose state is live (a loop running, a grid tap armed).
+ */
+@Composable
+private fun DeckTabBar(
+    selected: DeckTab,
+    accent: Color,
+    busy: (DeckTab) -> Boolean,
+    onSelect: (Int) -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(TabBarHeight)
+            .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+            .background(Palette.Background),
+    ) {
+        DeckTab.entries.forEach { t ->
+            val on = t == selected
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .background(if (on) accent else Color.Transparent)
+                    .clickable { onSelect(t.ordinal) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    if (!on && busy(t)) "${t.label}  •" else t.label,
+                    color = if (on) Palette.OnAccent else Palette.TextDim,
+                    fontSize = if (on) 17.sp else 15.sp,
+                    fontWeight = if (on) FontWeight.Black else FontWeight.Medium,
+                    letterSpacing = 2.sp,
+                    maxLines = 1,
+                )
+                if (!on) {
+                    Box(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(Palette.Border),
+                    )
+                }
+            }
         }
     }
 }

@@ -35,6 +35,8 @@ class Settings(context: Context) {
         const val LIBRARY_ON_TABLET = "library_on_tablet"
         const val LIBRARY_SCROLL = "library_scroll"
         const val LIBRARY_VIEW = "library_view"
+        /** T-083: open control tab of each deck in the stacked mix layout; append the deck index. */
+        const val DECK_TAB = "deck_tab_"
         /** T-077: comma-separated ids of the visible track-list columns. */
         const val LIBRARY_COLUMNS = "library_columns"
         /** T-077: left navigation column shown. */

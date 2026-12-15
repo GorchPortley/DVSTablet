@@ -336,7 +336,20 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             TopChip("⚙ SETUP", false) { showSetup = true }
         }
 
-        if (!libraryView) {
+        if (!libraryView && !vm.internalMixer && DjViewModel.NUM_DECKS == 2) {
+            // T-083 stacked layout for the DVS / external-mixer modes: deck 1's
+            // controls, overview and scrolling waveform, then deck 2's in mirror
+            // order, so the two scrolling waveforms meet in the middle.
+            DeckPanelFor(vm, 0, Modifier.fillMaxWidth(), stacked = true)
+            Spacer(Modifier.height(4.dp))
+            DeckOverview(vm, 0)
+            DeckScroll(vm, 0, zoomSeconds, Modifier.weight(1f))
+            Spacer(Modifier.height(2.dp))
+            DeckScroll(vm, 1, zoomSeconds, Modifier.weight(1f))
+            DeckOverview(vm, 1)
+            Spacer(Modifier.height(4.dp))
+            DeckPanelFor(vm, 1, Modifier.fillMaxWidth(), stacked = true)
+        } else if (!libraryView) {
             // ---- waveforms ----
             // vm.decks is replaced ~30x/s, so it is read only inside the
             // per-deck children below, never in this body.
@@ -618,6 +631,29 @@ private fun DeckWaveforms(
     }
 }
 
+/** T-083 stacked layout: one deck's scrolling waveform on its own. */
+@Composable
+private fun DeckScroll(vm: DjViewModel, index: Int, zoomSeconds: Double, modifier: Modifier = Modifier) {
+    ScrollingWaveform(
+        deck = vm.decks[index],
+        accent = Palette.deck(index),
+        secondsVisible = zoomSeconds,
+        modifier = modifier.fillMaxWidth(),
+        onSeek = { seconds -> NativeEngine.nativeCueTo(index, seconds) },
+    )
+}
+
+/** T-083 stacked layout: one deck's overview strip on its own. */
+@Composable
+private fun DeckOverview(vm: DjViewModel, index: Int) {
+    OverviewWaveform(
+        deck = vm.decks[index],
+        accent = Palette.deck(index),
+        modifier = Modifier.fillMaxWidth().height(40.dp),
+        onSeek = { seconds -> NativeEngine.nativeCueTo(index, seconds) },
+    )
+}
+
 /**
  * One deck's control panel. The callbacks capture only the deck index (and
  * the view model), so they are identical from frame to frame and the pills
@@ -627,7 +663,12 @@ private fun DeckWaveforms(
  * does not recompose this function or the panel body.
  */
 @Composable
-private fun DeckPanelFor(vm: DjViewModel, index: Int, modifier: Modifier = Modifier) {
+private fun DeckPanelFor(
+    vm: DjViewModel,
+    index: Int,
+    modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+) {
     val canDouble by remember(index) {
         derivedStateOf { vm.decks.any { it.index != index && it.loaded && !it.loading && it.track != null } }
     }
@@ -670,6 +711,12 @@ private fun DeckPanelFor(vm: DjViewModel, index: Int, modifier: Modifier = Modif
         onLoopOut = { vm.manualLoopOut(index) },
         onRecue = { vm.recue(index) },
         modifier = modifier,
+        stacked = stacked,
+        // T-083: deck 1's header sits under its controls, deck 2's above,
+        // so each deck's track info is next to its waveforms.
+        headerBelow = index == 0,
+        tab = vm.deckTabs.getOrElse(index) { 0 },
+        onTabSelect = { vm.selectDeckTab(index, it) },
     )
 }
 
