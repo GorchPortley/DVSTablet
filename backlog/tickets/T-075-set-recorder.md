@@ -2,7 +2,7 @@
 
 | Status | Priority | Size | Model | Risk | Needs hardware | Depends on |
 |---|---|---|---|---|---|---|
-| TODO | P1 | M | opus | medium | yes | — |
+| NEEDS-HW-TEST | P1 | M | opus | medium | yes | — |
 
 **Files you may touch:** new `app/src/main/cpp/recorder.{h,cpp}`, `app/src/main/cpp/engine.{h,cpp}` (a tap
 only), `app/src/main/cpp/CMakeLists.txt`, `app/src/main/cpp/jni_bridge.cpp` + `NativeEngine.kt` (grep first,
@@ -52,8 +52,26 @@ using an external mixer, and if there's a master for the internal mixer, record 
 - [ ] Internal mixer: record the master; crossfader moves are in the file.
 - [ ] Pull power mid-recording: the file is still playable up to the last ~10 s.
 - [ ] Recording on vs off: no new crackles on the decks (compare starvation counters).
-- [ ] Standard build passes.
+- [x] Standard build passes.
 
 ## Hardware test (Adrian)
 1. Patch the mixer's REC/booth out into Audio 8 input C. Setup -> RECORDING: source = pair C, pick a folder. Press REC, mix for 5 minutes, stop.
 2. The WAV in the folder plays back the whole mix with no gaps or clicks, and the decks did not crackle while recording.
+
+## Implementation notes (2026-12-14, opus)
+- Files changed: new `cpp/recorder.{h,cpp}` (SPSC ring, WAV helpers, writer thread), `engine.{h,cpp}`
+  (Recorder member + one `tap()` at the end of `process()`), `CMakeLists.txt` (appended
+  `target_sources`), `jni_bridge.cpp` + `NativeEngine.kt` (appended `nativeRecord*` block),
+  `Settings.kt` (`REC_FOLDER`, `REC_PAIR`), `DjViewModel.kt` (recorder section), new `ui/RecordBar.kt`
+  (`RecordBar` + `RecordingSection`), one-line calls in `MainActivity.kt` (top bar) and
+  `ui/SetupSheet.kt`, `README.md`; new host test `app/src/test/cpp/recorder_test.cpp`
+  (`g++ -std=c++17 -Wall -I app/src/main/cpp app/src/test/cpp/recorder_test.cpp -o build/recorder_test && build/recorder_test`, passes).
+- Design: Kotlin creates the WAV via SAF (`DocumentFile.createFile`, "rw"), passes `detachFd()`;
+  native owns the fd, `write()`s 24-bit PCM, `pwrite()`s the header + `fdatasync` every 10 s and on
+  stop; `wantNext` a minute before the 4 GB limit, Kotlin supplies `-partN` fd. Free space via `fstatvfs`.
+  Ring 2^19 frames (10.9 s @ 48 kHz, 4 MB), allocated on first REC, kept for engine life.
+- Cost (estimate, not measured): audio thread one strided copy of 2 x frames floats per block
+  (~1-2 us / 192 frames); write rate 288 kB/s at 48 kHz.
+- Build: BUILD SUCCESSFUL; tools/test.ps1 77/0 failed; host tests recorder + slip pass.
+- Deviations from the ticket: `MainActivity.kt` gets one line (the RecordBar call) and `SetupSheet.kt`
+  one line; the input source is recorded raw (no deck swap/trim). Source is fixed for a recording.

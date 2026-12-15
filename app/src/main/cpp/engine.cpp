@@ -284,6 +284,11 @@ void Engine::process(const float* in, unsigned inChannels, float* out, unsigned 
             rampCounter_++;
         }
     }
+
+    // Set recorder (T-075): copies the chosen input pair (raw, as it comes
+    // off the interface) or pair 0 of what is about to go out (the internal
+    // mixer's master) into its ring. One atomic load while not recording.
+    recorder_.tap(in, inChannels, out, outChannels, frames);
 }
 
 // Internal-mixer render (T-041). Timecode decoding is the same as the

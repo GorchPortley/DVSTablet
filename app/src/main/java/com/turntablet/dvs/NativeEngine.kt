@@ -237,4 +237,29 @@ object NativeEngine {
     external fun nativeMixerSetCueLevel(gain: Float)
     /** Peaks since the last call, linear; resets them. */
     external fun nativeMixerTakePeaks(out: FloatArray)
+
+    // ---- set recorder (T-075) ----
+    /** Source for [nativeRecordStart]: the internal mixer's master; 0.. is an input pair. */
+    const val REC_SOURCE_MASTER = 100
+    const val REC_STATE = 0
+    const val REC_FRAMES = 1
+    const val REC_DROPPED = 2
+    const val REC_FREE_BYTES = 3
+    const val REC_PART = 4
+    const val REC_WANT_NEXT = 5
+    const val REC_ERRNO = 6
+    const val REC_RATE = 7
+    const val REC_STATUS_SIZE = 8
+    const val REC_STATE_RECORDING = 1L
+    const val REC_STATE_ERROR = 2L
+
+    /** [fd] from ParcelFileDescriptor.detachFd(); native owns and closes it. */
+    external fun nativeRecordStart(fd: Int, source: Int): Boolean
+    /** The next part's fd, once status says REC_WANT_NEXT. */
+    external fun nativeRecordNextPart(fd: Int)
+    /** Drains, patches the WAV header and closes. Blocks briefly. */
+    external fun nativeRecordStop()
+    external fun nativeRecordStatus(out: LongArray)
+    /** Peak |sample| recorded since the last call, linear; resets it. */
+    external fun nativeRecordTakePeak(): Float
 }

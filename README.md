@@ -472,6 +472,24 @@ than no preview at all.
 There is no record driving it, so it runs Internal with its own transport,
 and it is summed into its pair after the decks in `Engine::process`.
 
+### Set recorder (T-075)
+
+REC in the top bar records the set to a 24-bit stereo WAV at the device rate
+(48 kHz: 288 kB/s, about 1 GB an hour) named `TurnTablet-set-YYYY-MM-DD-HHMM.wav`
+in a folder picked once in Setup -> RECORDING. The source is the internal
+mixer's master (pair 0, post-fader) in Internal mixer mode; in DVS mode it is
+an input pair no deck uses, fed from the hardware mixer's REC/booth out.
+
+The audio thread only copies the block's two channels into a lock-free ring
+(2^19 frames, 10.9 s at 48 kHz, allocated on the first REC and kept); a full
+ring drops the block and counts it ("LOST" in the top bar), it never waits.
+A writer thread converts and writes. Kotlin creates the file through SAF and
+hands native its fd (`detachFd`); native writes sequentially, `pwrite`s the
+header sizes every 10 s (with `fdatasync`) and on stop, so a crash keeps all
+but the last seconds, and asks for `-part2` etc. a minute before the 4 GB WAV
+limit. Cost on the audio thread: one strided copy of 2 x block floats (~1-2 us
+per 192-frame block, estimated; not measured on the tablet); off, one atomic load.
+
 ### Album art
 
 Taken from the audio file's own tags rather than rekordbox's artwork table,

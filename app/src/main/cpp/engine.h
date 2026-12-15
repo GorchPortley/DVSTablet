@@ -20,6 +20,7 @@
 #include "audio_io.h"
 #include "mixer.h"
 #include "player.h"
+#include "recorder.h"
 #include "timecode.h"
 #include "track.h"
 
@@ -127,6 +128,11 @@ public:
     bool mixerEnabled() const { return mixerOn_.load(std::memory_order_relaxed); }
     Mixer& mixer() { return mixer_; }
 
+    // ---- set recorder (T-075) --------------------------------------------
+    // Tapped at the end of process(): an input pair, or pair 0 of the output
+    // (the internal mixer's master). Off by default; off costs one atomic load.
+    Recorder& recorder() { return recorder_; }
+
 private:
     // Mixer-mode render of the decks; process() only calls it when on.
     void processMixed(const float* in, unsigned inChannels, float* out, unsigned outChannels,
@@ -191,6 +197,8 @@ private:
     Mixer mixer_;
     std::atomic<bool> mixerOn_{false};
     std::vector<float> mixIn_;
+
+    Recorder recorder_;
 };
 
 }  // namespace tt

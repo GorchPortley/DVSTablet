@@ -41,6 +41,10 @@ class Settings(context: Context) {
         const val OUTPUT_INTERNAL_MIXER = "output_internal_mixer"
         const val CUE_ZONES = "cue_zones"
         const val QUANTIZE = "quantize"
+        /** T-075 set recorder: persisted SAF tree URI of the recordings folder. */
+        const val REC_FOLDER = "rec_folder"
+        /** T-075: input pair recorded in DVS mode; -1 = first pair no deck uses. */
+        const val REC_PAIR = "rec_pair"
 
         fun inputPair(deck: Int) = "input_pair_$deck"
         fun outputPair(deck: Int) = "output_pair_$deck"

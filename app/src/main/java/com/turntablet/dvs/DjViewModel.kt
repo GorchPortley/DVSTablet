@@ -3323,7 +3323,167 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     /** Fills [out] (size [NativeEngine.MIX_PEAKS]) with peaks since the last call. */
     fun mixerTakePeaks(out: FloatArray) = NativeEngine.nativeMixerTakePeaks(out)
 
+    // ---- set recorder (T-075) -------------------------------------------
+    //
+    // Source: the internal mixer's master when that mode is on, otherwise one
+    // input pair no deck uses for timecode (the hardware mixer's REC/booth
+    // out). The file is created here through SAF and its fd handed to native
+    // (detachFd), which owns it from then on: see recorder.h. The source is
+    // fixed for the length of a recording.
+
+    var recFolder by mutableStateOf(settings.getString(Settings.REC_FOLDER, ""))
+        private set
+    /** Saved input pair choice; -1 = the first free one. */
+    var recPairChoice by mutableStateOf(settings.getInt(Settings.REC_PAIR, -1))
+        private set
+    var recording by mutableStateOf(false)
+        private set
+    var recElapsedSec by mutableStateOf(0L)
+        private set
+    var recDropped by mutableStateOf(0L)
+        private set
+    /** Free bytes on the recording's volume; -1 unknown. */
+    var recFreeBytes by mutableStateOf(-1L)
+        private set
+    /** Recorded peak, linear, with a short decay for the meter. */
+    var recLevel by mutableStateOf(0f)
+        private set
+    var recStatus by mutableStateOf("")
+        private set
+    private var recRate = 48000
+    private var recStartedAt = 0L
+    private var recBaseName = ""
+    private var recJob: Job? = null
+    private val recLock = Mutex()
+
+    /** Input pairs on the interface; 4 (Audio 8 DJ) before one is connected. */
+    private fun recPairCount(): Int =
+        if (audio.connected && audio.inputChannels >= 2) audio.inputChannels / 2 else 4
+
+    /** Input pairs not used as a deck's timecode input. */
+    fun recFreePairs(): List<Int> = (0 until recPairCount()).filter { it !in deckInputPairs }
+
+    /** The pair a DVS-mode recording would take, or -1 when every pair is a deck input. */
+    fun recSourcePair(): Int {
+        val free = recFreePairs()
+        return if (recPairChoice in free) recPairChoice else free.firstOrNull() ?: -1
+    }
+
+    fun recSourceLabel(): String =
+        if (internalMixer) "MASTER" else recSourcePair().let { if (it < 0) "NONE" else recPairName(it) }
+
+    fun recPairName(pair: Int): String = "${'A' + pair} (${pair * 2 + 1}/${pair * 2 + 2})"
+
+    /** Minutes of recording the free space still holds; -1 unknown. */
+    fun recMinutesLeft(): Long =
+        if (recFreeBytes < 0) -1 else recFreeBytes / (recRate.toLong() * 6L) / 60L
+
+    fun chooseRecordPair(pair: Int) {
+        recPairChoice = pair
+        settings.putInt(Settings.REC_PAIR, pair)
+    }
+
+    /** [uri] is a tree the caller already took persistable read/write permission on. */
+    fun chooseRecordFolder(uri: Uri) {
+        recFolder = uri.toString()
+        settings.putString(Settings.REC_FOLDER, recFolder)
+        recStatus = ""
+    }
+
+    fun recFolderName(): String = if (recFolder.isEmpty()) "" else runCatching {
+        DocumentFile.fromTreeUri(getApplication(), Uri.parse(recFolder))?.name
+    }.getOrNull() ?: Uri.parse(recFolder).lastPathSegment.orEmpty()
+
+    fun toggleRecording() = if (recording) stopRecording() else startRecording()
+
+    /** Creates [name] in the recordings folder and returns a detached fd, or -1. */
+    private fun openRecordFile(name: String): Int {
+        return runCatching {
+            val app = getApplication<Application>()
+            val tree = DocumentFile.fromTreeUri(app, Uri.parse(recFolder)) ?: return -1
+            val doc = tree.createFile("audio/x-wav", name) ?: return -1
+            app.contentResolver.openFileDescriptor(doc.uri, "rw")?.detachFd() ?: -1
+        }.getOrDefault(-1)
+    }
+
+    fun startRecording() {
+        if (recording) return
+        val source = if (internalMixer) NativeEngine.REC_SOURCE_MASTER else recSourcePair()
+        if (source < 0) {
+            recStatus = "Every input pair is a deck input: nothing free to record"
+            return
+        }
+        if (recFolder.isEmpty()) {
+            recStatus = "Pick a recordings folder in Setup -> RECORDING"
+            return
+        }
+        val stamp = java.text.SimpleDateFormat("yyyy-MM-dd-HHmm", java.util.Locale.US)
+            .format(java.util.Date())
+        recBaseName = "TurnTablet-set-$stamp"
+        recording = true // blocks a double tap while the file is created
+        recStatus = ""
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = recLock.withLock {
+                val fd = openRecordFile("$recBaseName.wav")
+                fd >= 0 && NativeEngine.nativeRecordStart(fd, source)
+            }
+            withContext(Dispatchers.Main) {
+                if (!ok) {
+                    recording = false
+                    recStatus = "Could not create the WAV in the recordings folder"
+                    return@withContext
+                }
+                recStartedAt = android.os.SystemClock.elapsedRealtime()
+                recElapsedSec = 0
+                recDropped = 0
+                recJob = viewModelScope.launch { pollRecorder() }
+            }
+        }
+    }
+
+    fun stopRecording(note: String = "") {
+        if (!recording) return
+        recording = false
+        recJob?.cancel()
+        recJob = null
+        viewModelScope.launch(Dispatchers.IO) {
+            recLock.withLock { NativeEngine.nativeRecordStop() }
+            withContext(Dispatchers.Main) {
+                recLevel = 0f
+                recStatus = note.ifEmpty {
+                    "Saved $recBaseName.wav" +
+                        if (recDropped > 0) " ($recDropped frames lost)" else ""
+                }
+            }
+        }
+    }
+
+    private suspend fun pollRecorder() {
+        val st = LongArray(NativeEngine.REC_STATUS_SIZE)
+        while (recording) {
+            NativeEngine.nativeRecordStatus(st)
+            recRate = st[NativeEngine.REC_RATE].toInt().coerceAtLeast(1)
+            recDropped = st[NativeEngine.REC_DROPPED]
+            recFreeBytes = st[NativeEngine.REC_FREE_BYTES]
+            recElapsedSec = (android.os.SystemClock.elapsedRealtime() - recStartedAt) / 1000
+            recLevel = maxOf(NativeEngine.nativeRecordTakePeak(), recLevel * 0.7f)
+            if (st[NativeEngine.REC_STATE] == NativeEngine.REC_STATE_ERROR) {
+                stopRecording("Recording stopped: write failed (errno ${st[NativeEngine.REC_ERRNO]}, disk full?)")
+                return
+            }
+            if (st[NativeEngine.REC_WANT_NEXT] != 0L) {
+                // 4 GB WAV limit coming up: hand native the next part's file.
+                val part = st[NativeEngine.REC_PART].toInt() + 1
+                val fd = withContext(Dispatchers.IO) { openRecordFile("$recBaseName-part$part.wav") }
+                if (fd >= 0) NativeEngine.nativeRecordNextPart(fd)
+                else recStatus = "Could not create part $part"
+            }
+            delay(200)
+        }
+    }
+
     override fun onCleared() {
+        if (recording) NativeEngine.nativeRecordStop()
         if (debugHost === this) debugHost = null
         pollJob?.cancel()
         controller.stop()

@@ -318,6 +318,9 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
 
             Spacer(Modifier.weight(1f))
 
+            com.turntablet.dvs.ui.RecordBar() // T-075
+            Spacer(Modifier.width(8.dp))
+
             listOf(4.0 to "4s", 8.0 to "8s", 16.0 to "16s", 32.0 to "32s").forEach { (z, label) ->
                 Box(
                     Modifier

@@ -279,6 +279,8 @@ fun SetupSheet(
 
             CueZonesSection()
 
+            RecordingSection() // T-075
+
             // ---- routing ----
             SectionTitle("CHANNEL ROUTING")
             Text(

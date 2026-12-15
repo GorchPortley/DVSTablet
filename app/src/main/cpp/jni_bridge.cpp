@@ -657,4 +657,40 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeMixerTakePeaks
     env->SetFloatArrayRegion(out, 0, n, v);
 }
 
+// ---- set recorder (T-075) ----------------------------------------------
+// fd comes from ParcelFileDescriptor.detachFd(); native owns and closes it.
+
+JNIEXPORT jboolean JNICALL Java_com_turntablet_dvs_NativeEngine_nativeRecordStart(JNIEnv*, jobject,
+                                                                                 jint fd,
+                                                                                 jint source) {
+    return g_engine.recorder().start(fd, source, g_engine.sampleRate()) ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeRecordNextPart(JNIEnv*, jobject,
+                                                                                jint fd) {
+    g_engine.recorder().supplyNextFd(fd);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeRecordStop(JNIEnv*, jobject) {
+    g_engine.recorder().stop();
+}
+
+// out: state, frames written, frames dropped, free bytes, part, wantNext,
+// errno, sample rate (see NativeEngine.REC_*).
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeRecordStatus(JNIEnv* env,
+                                                                              jobject,
+                                                                              jlongArray out) {
+    if (!out) return;
+    const tt::Recorder::Status s = g_engine.recorder().status();
+    const jlong v[8] = {s.state,          s.framesWritten,     s.droppedFrames, s.freeBytes,
+                        s.part,           s.wantNext ? 1 : 0,  s.error,         s.sampleRate};
+    const jsize len = env->GetArrayLength(out);
+    env->SetLongArrayRegion(out, 0, len < 8 ? len : 8, v);
+}
+
+JNIEXPORT jfloat JNICALL Java_com_turntablet_dvs_NativeEngine_nativeRecordTakePeak(JNIEnv*,
+                                                                                  jobject) {
+    return g_engine.recorder().takePeak();
+}
+
 }  // extern "C"

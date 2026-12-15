@@ -19,6 +19,9 @@ add_library(turntable SHARED
         pioneer_djm.cpp
 )
 
+# T-075 set recorder.
+target_sources(turntable PRIVATE recorder.cpp)
+
 target_include_directories(turntable PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 
 # -ffast-math is set in the Gradle cppFlags; keep denormals cheap too.
