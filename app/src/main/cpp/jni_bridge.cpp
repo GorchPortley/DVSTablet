@@ -320,6 +320,15 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetKeyLock(JNI
     g_engine.deck(deck).setKeyLock(on == JNI_TRUE);
 }
 
+// T-074 "MT quality", every deck: 0 = High (Signalsmith), 1 = Light (WSOLA).
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetKeyLockQuality(JNIEnv*,
+                                                                                    jobject,
+                                                                                    jint quality) {
+    const tt::StretchQuality q =
+        quality == 1 ? tt::StretchQuality::Light : tt::StretchQuality::High;
+    for (int i = 0; i < tt::Engine::kMaxDecks; i++) g_engine.deck(i).setKeyLockQuality(q);
+}
+
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeHoldCue(JNIEnv*, jobject,
                                                                           jint deck, jint index) {
     g_engine.deck(deck).holdCue(index);

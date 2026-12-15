@@ -161,8 +161,20 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
         settings.putBool(Settings.keyLock(deckIndex), on)
     }
 
+    /** T-074 "MT quality", app-wide and saved: false = High (Signalsmith), true = Light (WSOLA). */
+    var keyLockLight by mutableStateOf(settings.getBool(Settings.KEY_LOCK_LIGHT, false))
+        private set
+
+    /** Named `toggle...`: a `setKeyLockLight` would clash with the property's setter. */
+    fun toggleKeyLockQuality() {
+        keyLockLight = !keyLockLight
+        NativeEngine.nativeSetKeyLockQuality(if (keyLockLight) 1 else 0)
+        settings.putBool(Settings.KEY_LOCK_LIGHT, keyLockLight)
+    }
+
     init {
         keyLockDecks.forEachIndexed { i, on -> if (on) NativeEngine.nativeSetKeyLock(i, true) }
+        if (keyLockLight) NativeEngine.nativeSetKeyLockQuality(1)
     }
 
     /** Camelot key of the reference deck, moved by its pitch (unless MT is on), or null. */

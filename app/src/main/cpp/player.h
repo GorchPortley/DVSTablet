@@ -212,6 +212,11 @@ public:
     // T-074 master tempo (key lock), per deck. collect() decides block by
     // block whether it actually engages (KeyLockGate).
     void setKeyLock(bool on) { keyLock_.store(on, std::memory_order_relaxed); }
+    // "MT quality", app-wide (StretchQuality). A change waits until the
+    // deck is not key-locked; if it is, key lock lets go and re-engages.
+    void setKeyLockQuality(StretchQuality q) {
+        klQuality_.store(static_cast<int>(q), std::memory_order_relaxed);
+    }
 
     void setLoop(double inSeconds, double outSeconds);
     void setLoopEnabled(bool on) { loopEnabled_ = on; }
@@ -325,10 +330,13 @@ private:
     bool prevPlaying_ = false;
     ScratchDetector scratch_;
 
-    // Master tempo (T-074). The UI writes only keyLock_.
+    // Master tempo (T-074). The UI writes only keyLock_ and klQuality_.
     std::atomic<bool> keyLock_{false};
+    std::atomic<int> klQuality_{static_cast<int>(StretchQuality::High)};
+    int klQualityUsed_ = static_cast<int>(StretchQuality::High);  // audio thread's
     KeyLockGate klGate_;
-    TimeStretch stretch_;
+    TimeStretch stretch_;  // Light
+    HqStretch hq_;         // High (allocates in init())
     bool klEngaged_ = false;   // the path being faded to / playing
     unsigned klFade_ = 0;      // frames left of the path crossfade
 

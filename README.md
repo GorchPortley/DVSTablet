@@ -422,38 +422,65 @@ silence. Verified on hardware at 1.007x speed against wall clock, with a
 ### Master tempo (key lock, T-074)
 
 The per-deck **MT** pill (saved, default off) changes tempo without changing
-key. It is a WSOLA time-stretcher written for this project
-(`timestretch.{h,cpp}`), not a vendored library. Candidates were Signalsmith
-Stretch (MIT), SoundTouch (LGPL-2.1) and Rubber Band (GPL-2+); none was on
-this machine and the session had no clearance to download one, and the
-in-house WSOLA fits the deck better anyway:
+key. Two stretchers sit behind the same `render()` call (`timestretch.{h,cpp}`),
+chosen by the app-wide **MT quality** setting (saved): long-press any MT pill
+to switch. The pill reads `MT` for High and `MT·L` for Light.
 
-- The whole track is already in memory, so segments are read straight from
-  the PCM: no input/output FIFOs, nothing allocated at load or ever.
-- Each 40 ms segment starts at the deck's playhead (centred for the speed),
-  nudged within +-8 ms to the best join with the previous one, and they
-  crossfade over 10 ms. Audio stays within about +-10 ms of the playhead
-  (host test: worst 2.5 ms on a click track at +-8%), so there is **no
-  latency to compensate**: waveform, cues, quantize, slip and cue zones see
-  the same position as before. Seeks, loop wraps and slip returns are
-  detected and joined at once.
-- Timecode jitter only moves where a segment starts, never the pitch, so it
-  cannot warble the key. The speed is still smoothed (50 ms) for the gate and
-  the centring.
-- Cost: host benchmark (`keylock_test.cpp`) puts two key-locked decks at
-  about 4x the vinyl path, ~1.1% of one desktop core; a search per segment is
-  ~25k multiply-adds. Not yet measured on the onn: compare the caiaq
-  diagnostics' max process time and late blocks with MT on and off.
+**High (default): Signalsmith Stretch** (MIT, header-only, vendored with
+Signalsmith Linear under `app/src/main/cpp/third_party/`, see
+`VENDORED.txt`; built-in FFT only, no optional backends). MIT is
+GPL-3-compatible; the licence files ship alongside the headers. Candidates
+were also SoundTouch (LGPL-2.1) and Rubber Band (GPL-2+, R3 too heavy).
+
+- Preset: `presetCheaper` (100 ms blocks, 40 ms hop) with split computation,
+  which spreads each hop's FFT work over its ~10 audio blocks instead of one.
+  `presetDefault` cost 1.5x as much on the host for no audible gain at DJ
+  ratios. Configured once per deck in `Player::init()` (engine setup).
+  Reading the header showed that `process()`/`seek()`/`reset()` only reuse
+  buffers sized by `configure()` (vector `assign`/`resize` within capacity);
+  pitch mapping, which would use the peak list, is off. The random engine is
+  seeded at construction and only used beyond 2x stretch.
+- Transpose is exactly 1: the track is resampled to the output rate on the
+  way in (same cubic as the vinyl path), so speed changes tempo only. The
+  stretch ratio follows the deck's own playhead per block, smoothed speed for
+  the lead.
+- **Latency** (input 50 ms + output 90 ms = 140 ms at 48 kHz) is compensated
+  by reading ahead, not by moving the playhead: the input cursor runs
+  `inputLatency + speed * outputLatency` ahead of the playhead, so the audio
+  coming out is the audio at the playhead. Waveform, cues, quantize (T-072),
+  slip (T-073) and cue zones (T-067) see the same position as before. Host
+  test: clicks heard within 0.6 ms of the playhead at 0.92/1.0/1.08x and
+  through a +-6% speed ride.
+- Engage and every playhead jump (seek, cue, loop wrap, slip return, zone
+  jump, ABS skip) restart it with `reset()` + `seek()` at the new place, a
+  buffer copy. Signalsmith's `outputSeek()` would compute ~3 spectra in one
+  block (2.9 ms on the host), a certain dropout on the tablet. A seeked
+  stretcher needs ~60 ms before its output is whole, so for one output
+  latency (90 ms) the Light WSOLA plays (it has no latency), then hands over
+  in a 5 ms fade scaled by the two signals' measured correlation, so the
+  level holds even when they are out of phase. The stream being left fades
+  out over 5 ms. Loops shorter than ~100 ms therefore play on the WSOLA.
+- Cost (host, two decks, 192-frame blocks): High ~115 us per block, Light
+  ~27 us, vinyl ~6 us; a block with a jump costs no more than a normal one.
+  Estimated on the onn: ~0.4-0.5 ms per 4 ms block on an A76 core, 1-1.5 ms
+  if the audio thread lands on an A55. Not yet measured: compare the caiaq
+  diagnostics' max process time and late blocks with MT on (High, Light) and
+  off; if High crackles with two decks, use Light.
+
+**Light: the in-house WSOLA** (GPL-3, the original T-074 stretcher). The
+whole track is in memory, so 40 ms segments are read straight from the PCM,
+each starting at the playhead (centred for the speed), nudged within +-8 ms
+to the best join and crossfaded over 10 ms. No buffers and no latency to
+compensate (host: worst 2.5 ms off the playhead). Clean on rhythmic material
+at +-8%, some phasiness on sustained pads near the band edges.
 
 Key lock lets go (plays as vinyl, 5 ms crossfade) when the speed is more than
 25% off nominal, reversed, or more than 6% off its own smoothed value (a hand
 on the record, a brake), and in ABS/REL returns only after 150 ms steady. In
-INT the fader is exact, so it engages at once and follows fader moves.
-Quality is that of WSOLA: clean on rhythmic material at +-8%, some phasiness
-on sustained pads near the band edges. Signalsmith Stretch is the upgrade
-path if that matters; it would sit behind the same `TimeStretch::render()`.
-With MT off the deck renders through exactly the old code. The key match
-(T-071) treats an MT deck as playing in its original key.
+INT the fader is exact, so it engages at once and follows fader moves. A
+quality change on a key-locked deck lets go and re-engages on the new
+stretcher. With MT off the deck renders through exactly the old code. The key
+match (T-071) treats an MT deck as playing in its original key.
 
 ### Preview (PFL)
 

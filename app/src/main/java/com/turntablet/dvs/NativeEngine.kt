@@ -118,6 +118,8 @@ object NativeEngine {
     external fun nativeSetSlip(deck: Int, on: Boolean)
     /** T-074: master tempo (key lock) for one deck. */
     external fun nativeSetKeyLock(deck: Int, on: Boolean)
+    /** T-074: MT quality for every deck, 0 = High (Signalsmith), 1 = Light (WSOLA). */
+    external fun nativeSetKeyLockQuality(quality: Int)
     /** T-073: hot cue press-and-hold; with slip on the release returns. */
     external fun nativeHoldCue(deck: Int, index: Int)
     external fun nativeReleaseCue(deck: Int, index: Int)

@@ -45,6 +45,8 @@ class Settings(context: Context) {
         const val REC_FOLDER = "rec_folder"
         /** T-075: input pair recorded in DVS mode; -1 = first pair no deck uses. */
         const val REC_PAIR = "rec_pair"
+        /** T-074 MT quality: true = Light (WSOLA), false = High (Signalsmith, default). */
+        const val KEY_LOCK_LIGHT = "key_lock_light"
 
         fun inputPair(deck: Int) = "input_pair_$deck"
         fun outputPair(deck: Int) = "output_pair_$deck"

@@ -393,9 +393,15 @@ fun DeckPanel(
             Spacer(Modifier.width(6.dp))
             // T-074 master tempo (key lock), per deck, in every mode; the
             // engine lets go while scratching or far off nominal speed.
-            Pill("MT", vm.keyLockDecks.getOrElse(deck.index) { false }, accent) {
-                vm.toggleKeyLock(deck.index)
-            }
+            // Long press: MT quality for every deck, High (Signalsmith,
+            // shown "MT") or Light (WSOLA, shown "MT·L").
+            GridPill(
+                if (vm.keyLockLight) "MT·L" else "MT",
+                vm.keyLockDecks.getOrElse(deck.index) { false },
+                accent,
+                onClick = { vm.toggleKeyLock(deck.index) },
+                onLongClick = { vm.toggleKeyLockQuality() },
+            )
             Spacer(Modifier.width(6.dp))
             // T-072 quantize. One app-wide setting; every deck shows it.
             Pill("Q", vm.quantize, accent) { vm.enableQuantize(!vm.quantize) }

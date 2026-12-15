@@ -71,3 +71,34 @@ pitch-fader changes alter tempo only; the key stays.
   per-block render time" uses those existing counters; no new counter was added.
 - "MT off: unchanged" box left unticked (needs the tablet), though with MT off `renderPath()` is
   `renderChunk()` and no other path changes.
+
+## Implementation notes, follow-up: Signalsmith Stretch (2026-12-14, Opus 5.5)
+- Files changed: `timestretch.{h,cpp}` (new `HqStretch` wrapping Signalsmith Stretch, `StretchQuality`),
+  `player.{h,cpp}` (quality switch, `hq_` configured in `init()`), `CMakeLists.txt` (the two vendored
+  include dirs, no FetchContent / backends), `jni_bridge.cpp` + `NativeEngine.kt`
+  (`nativeSetKeyLockQuality`, grepped first), `DjViewModel.kt` (`keyLockLight`, `toggleKeyLockQuality`),
+  `data/Settings.kt` (`key_lock_light`), `ui/DeckPanel.kt` (MT pill: long-press = quality, label
+  `MT` / `MT·L`), `README.md`, `app/src/test/cpp/keylock_test.cpp` (High tests + both-quality benchmark).
+- "MT quality": High (Signalsmith, default) / Light (WSOLA), app-wide, saved. Same `render()` contract,
+  so the gate, 5 ms vinyl crossfade, release rules and MT-off path are unchanged. A quality change on a
+  key-locked deck lets go and re-engages on the new stretcher.
+- Preset: `presetCheaper` + split computation (host: 0.68x the CPU of `presetDefault`). Configured in
+  `Player::init()` only. Header audit: process/seek/reset reuse `configure()`-sized buffers
+  (assign/resize within capacity); pitch map (peaks vector) off since transpose = 1; RNG seeded.
+- Latency 6720 frames (input 2400 + output 4320 = 140 ms) compensated by reading the input ahead of the
+  playhead by `inputLatency + speed * outputLatency`; reported positions unchanged (step 5).
+  Host: clicks within 0.6 ms of the playhead at 0.92/1.0/1.08x and over a +-6% ride.
+- Engage and jumps use `reset()` + `seek()` (no spectra computed in that block), not `outputSeek()` (2.9 ms
+  host spike in one block). The WSOLA bridges the first 90 ms, then a correlation-scaled 5 ms fade hands
+  over (level holds even out of phase). Loops shorter than ~100 ms play on the WSOLA.
+- Pitch: 1 kHz at 1.08x/0.92x from 48 k and 44.1 k tracks stays 1000.01 Hz (FFT peak).
+- CPU (host, two decks, 192-frame block): High ~115 us mean, Light ~27 us, vinyl ~6 us; jump blocks no
+  worse. Tablet estimate 0.4-0.5 ms per 4 ms block on an A76, 1-1.5 ms on an A55. Default left at High;
+  measure on the onn (caiaq max process time / late blocks, MT High vs Light vs off).
+- Build: BUILD SUCCESSFUL (release, armeabi-v7a + arm64-v8a). `tools/test.ps1`: 77 run, 0 failed. Host
+  tests keylock, slip, quantize, cue_zones, mixer, pioneer_djm, analysis all pass.
+- Deviations: quality is a long-press on the MT pill, not a Setup row (SetupSheet.kt is not in this
+  ticket's files; noted in INBOX). Bridge via WSOLA after jumps (see above) instead of a primed
+  `outputSeek()`.
+- Extra hardware test: 4. MT on, long-press MT (shows MT·L), then again (MT): no crackle at the switch;
+  with two decks on High for a whole mix, no new crackles (else switch to Light and report).
