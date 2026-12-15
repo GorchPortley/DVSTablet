@@ -91,7 +91,7 @@ void Player::syncToTimecode() {
     }
 }
 
-bool Player::retarget() {
+bool Player::skipToTarget() {
     const double diff = position_ - targetPosition_;
     lastDifference_ = diff;
 
@@ -100,7 +100,14 @@ bool Player::retarget() {
         position_ = targetPosition_;
         syncPitch_ = 1.0;
         return true;
-    } else if (std::fabs(pitch_) > kSyncPitch) {
+    }
+    return false;
+}
+
+bool Player::retarget() {
+    if (skipToTarget()) return true;
+    const double diff = lastDifference_;
+    if (std::fabs(pitch_) > kSyncPitch) {
         // Bend the pitch slightly so we converge on the true position
         // over kSyncTime seconds rather than jumping audibly.
         syncPitch_ = pitch_ / (diff / kSyncTime + pitch_);
@@ -112,10 +119,11 @@ bool Player::retarget() {
 }
 
 void Player::followNeedle() {
-    // The needle-drop detector is retarget()'s skip; this only decides
-    // what a jump does to the track.
+    // The needle-drop detector is retarget()'s skip test, without its
+    // pitch nudge: REL takes only speed from the record. position_ drifts
+    // from the needle between skips; a drift skip just moves the offset.
     const double from = position_;
-    if (!retarget()) {
+    if (!skipToTarget()) {
         zoneArmed_ = true;
         return;
     }
@@ -204,15 +212,16 @@ void Player::collect(float* out, unsigned frames) {
     } else {
         syncToTimecode();
 
-        if (haveTarget_) {
-            // haveTarget_ in Relative mode means cue zones are on.
-            if (mode_ == DeckMode::Relative) {
-                followNeedle();
-            } else {
-                retarget();
-            }
+        if (haveTarget_ && mode_ != DeckMode::Relative) {
+            retarget();
             haveTarget_ = false;
         } else {
+            // haveTarget_ in Relative mode means cue zones are on; the
+            // decay below still runs, so REL sounds the same either way.
+            if (haveTarget_) {
+                followNeedle();
+                haveTarget_ = false;
+            }
             // With nothing to aim at, let the correction decay back to
             // neutral so a stale value from a scratch does not persist.
             syncPitch_ += dt / (kSyncRc + dt) * (1.0 - syncPitch_);

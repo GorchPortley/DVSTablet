@@ -394,9 +394,11 @@ rekordbox's DVS has no zone mode: in RELATIVE it ignores the needle except for
 an option that returns to the track start when the needle is on the lead-in,
 and in ABSOLUTE hot cues are disabled. So this follows Serato.
 
-How: with zones on, REL keeps following the needle position the way ABS does
-(the same `retarget()` skip test is the needle-drop detector), but a skip
-moves the record-to-track offset along with it, so the track does not move.
+How: with zones on, REL reads the needle position and runs ABS's skip test
+(`skipToTarget()`, split out of `retarget()`) as the needle-drop detector, but
+not ABS's pitch nudge - REL still takes only speed from the record, so it
+sounds the same as with zones off. A skip moves the record-to-track offset
+along with the needle, so the track does not move.
 Only a skip of more than 2 s (`kCueZoneDropSeconds`) that lands in a zone with
 a cue set re-maps the offset to that cue; scratching and back-cueing never
 move 2 s in one engine block. The first sync after entering REL or turning the

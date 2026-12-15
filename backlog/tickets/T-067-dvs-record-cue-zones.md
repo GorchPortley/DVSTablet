@@ -63,6 +63,10 @@ fits this engine. If the research shows a different, better-established mapping,
 - Detector: REL had no needle tracking, so with zones on REL now runs the existing
   `retarget()` skip test (`followNeedle()`); a skip moves the offset with the needle (track
   unaffected) unless it is > 2 s into a zone with a cue. With zones on, REL also gets ABS's
-  small sync-pitch nudge toward the needle. Setting off: unchanged code path.
+  small sync-pitch nudge toward the needle (removed in the follow-up below). Setting off: unchanged code path.
 - Deviations from the ticket: `engine.cpp` not needed (JNI setter loops the decks); new host
   test file added per the dispatcher's instruction.
+- Follow-up (2026-12-14): REL+zones no longer gets ABS's pitch nudge. The skip test is split
+  out of `retarget()` as `skipToTarget()`; `followNeedle()` uses only that, and the
+  sync-pitch decay still runs in REL, so REL sounds the same with zones on or off except
+  at a zone jump. ABS unchanged. Build: BUILD SUCCESSFUL; tests 70/0; host zone test passes.

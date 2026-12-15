@@ -127,6 +127,8 @@ private:
     void syncToTimecode();
     // Returns true when it jumped (a needle drop) rather than nudged.
     bool retarget();
+    // retarget()'s skip test alone: jumps position_ if it is too far out.
+    bool skipToTarget();
     // Relative mode with cue zones on: follow the needle, but keep the
     // track where it is unless a drop lands in a zone with a cue set.
     void followNeedle();
