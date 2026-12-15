@@ -155,6 +155,7 @@ Crate names use " / " as the folder separator (`DS / Spy`, `JG / Darkside`): the
 | 80 | [T-072](tickets/T-072-hot-cue-quantize.md) | Quantize for hot cues and loops | P2 | M | opus | yes | — | NEEDS-HW-TEST |
 | 81 | [T-073](tickets/T-073-slip-mode.md) | Slip mode | P2 | M | opus | yes | T-067 | NEEDS-HW-TEST |
 | 82 | [T-074](tickets/T-074-master-tempo-key-lock.md) | Master tempo (key lock) | P1 | L | opus | yes | — | NEEDS-HW-TEST |
+| 83 | [T-075](tickets/T-075-set-recorder.md) | Set recorder (input pair or internal master) | P1 | M | opus | yes | — | TODO |
 
 ## Not ticketed
 - `INBOX.md` — smaller or unconfirmed findings, and anything agents spot in passing.
