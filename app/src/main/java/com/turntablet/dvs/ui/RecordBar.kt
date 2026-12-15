@@ -1,6 +1,10 @@
 package com.turntablet.dvs.ui
 
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -26,6 +30,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -35,8 +45,12 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.turntablet.dvs.DjViewModel
+import kotlinx.coroutines.delay
 import kotlin.math.log10
 
 /**
@@ -85,7 +99,21 @@ fun RecordBar() {
         }
         if (rec) {
             Spacer(Modifier.width(5.dp))
+            var clipLatched by remember { mutableStateOf(false) }
+            if (vm.recLevel >= CLIP_LINEAR) clipLatched = true
             LevelMeter(vm.recLevel)
+            if (clipLatched) {
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(Palette.MeterClip)
+                        .clickable { clipLatched = false }
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                ) {
+                    Text("CLIP", color = Palette.OnAccent, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
+            }
             val mins = vm.recMinutesLeft()
             if (mins >= 0) {
                 Spacer(Modifier.width(5.dp))
@@ -109,11 +137,27 @@ fun RecordBar() {
     }
 }
 
+/** -0.1 dBFS and -6 dBFS as linear peaks. */
+private const val CLIP_LINEAR = 0.98855f
+private const val HOT_LINEAR = 0.5012f
+
 @Composable
 private fun LevelMeter(peak: Float) {
-    // -48..0 dBFS across the bar; red once it clips.
+    // -48..0 dBFS across the bar. Green, hot (above -6 dBFS) amber, clip (-0.1 dBFS) red;
+    // the colour holds the highest recent peak for 1.5 s so a short clip is seen.
+    var held by remember { mutableStateOf(0f) }
+    if (peak > held) held = peak
+    LaunchedEffect(held) {
+        delay(1500)
+        held = 0f
+    }
     val db = if (peak > 1e-6f) 20f * log10(peak) else -96f
     val frac = ((db + 48f) / 48f).coerceIn(0f, 1f)
+    val color = when {
+        held >= CLIP_LINEAR -> Palette.MeterClip
+        held >= HOT_LINEAR -> Palette.MeterHot
+        else -> Palette.MeterOk
+    }
     Box(
         Modifier
             .width(36.dp)
@@ -125,7 +169,7 @@ private fun LevelMeter(peak: Float) {
             Modifier
                 .fillMaxHeight()
                 .width(36.dp * frac)
-                .background(if (peak >= 1f) Palette.MeterClip else Palette.MeterOk),
+                .background(color),
         )
     }
 }
@@ -246,6 +290,83 @@ private fun RecChip(label: String, selected: Boolean, enabled: Boolean = true, o
             label,
             color = if (selected) Palette.Accent else if (enabled) Palette.Text else Palette.TextDim,
             fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace,
+        )
+    }
+}
+
+/**
+ * Battery meter for the top bar (T-084): percentage, a small battery glyph and
+ * a bolt while charging. Reads the sticky ACTION_BATTERY_CHANGED broadcast once
+ * and then listens only while the activity is started; no polling.
+ */
+@Composable
+fun BatteryMeter() {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var pct by remember { mutableStateOf(-1) }
+    var charging by remember { mutableStateOf(false) }
+    DisposableEffect(owner) {
+        val apply = { i: Intent? ->
+            if (i != null) {
+                val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+                if (level >= 0 && scale > 0) pct = level * 100 / scale
+                val st = i.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                charging = st == BatteryManager.BATTERY_STATUS_CHARGING ||
+                    st == BatteryManager.BATTERY_STATUS_FULL ||
+                    i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            }
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context?, i: Intent?) = apply(i)
+        }
+        var registered = false
+        val observer = LifecycleEventObserver { _, e ->
+            if (e == Lifecycle.Event.ON_START && !registered) {
+                apply(context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
+                context.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                registered = true
+            } else if (e == Lifecycle.Event.ON_STOP && registered) {
+                context.unregisterReceiver(receiver)
+                registered = false
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose {
+            owner.lifecycle.removeObserver(observer)
+            if (registered) context.unregisterReceiver(receiver)
+        }
+    }
+    if (pct < 0) return
+    val color = when {
+        !charging && pct < 10 -> Palette.Danger
+        !charging && pct < 20 -> Palette.Warn
+        else -> Palette.TextDim
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        // Glyph: outlined body filled to the charge level, plus the little terminal nub.
+        Box(
+            Modifier
+                .width(20.dp)
+                .height(10.dp)
+                .border(1.dp, color, RoundedCornerShape(2.dp))
+                .padding(1.5.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxHeight()
+                    .width(17.dp * (pct / 100f).coerceIn(0f, 1f))
+                    .background(color),
+            )
+        }
+        Box(Modifier.width(2.dp).height(4.dp).background(color))
+        Spacer(Modifier.width(4.dp))
+        Text(
+            (if (charging) "\u26A1" else "") + "$pct%",
+            color = color,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
         )
     }

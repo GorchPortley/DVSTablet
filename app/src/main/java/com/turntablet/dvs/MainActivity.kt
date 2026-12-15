@@ -324,6 +324,8 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
 
             com.turntablet.dvs.ui.RecordBar() // T-075
             Spacer(Modifier.width(16.dp))
+            com.turntablet.dvs.ui.BatteryMeter() // T-084
+            Spacer(Modifier.width(16.dp))
 
             Text("ZOOM", color = Palette.TextDim, fontSize = 10.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.width(8.dp))

@@ -26,11 +26,13 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -514,7 +516,8 @@ enum class DeckTab(val label: String) {
 private val HeaderHeight = 60.dp
 private val TabBarHeight = 44.dp
 /** Every tab's content is this tall, so switching tabs never resizes the block. */
-private val TabContentHeight = 56.dp
+/* 56 dp of controls plus 10 dp above and 6 dp below, clear of the tab bar (T-084). */
+private val TabContentHeight = 72.dp
 
 /**
  * A deck's controls in the stacked DVS layout (T-083): one header row (track,
@@ -578,7 +581,7 @@ private fun StackedDeckControls(
     val tall = Modifier.fillMaxHeight()
     val content: @Composable () -> Unit = {
         Row(
-            Modifier.fillMaxWidth().height(TabContentHeight),
+            Modifier.fillMaxWidth().height(TabContentHeight).padding(top = 10.dp, bottom = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -801,6 +804,26 @@ private fun StackedHeader(
         Pill("DOUBLE", false, accent, Modifier.width(80.dp), enabled = canDouble) { onDouble() }
         Spacer(Modifier.width(4.dp))
         Pill("LOAD", false, accent, Modifier.width(64.dp)) { onLoadRequested() }
+        Spacer(Modifier.width(4.dp))
+        // T-084 eject. A deck that is playing (INT) or under a moving record needs a
+        // second tap within 3 s, so one stray tap never kills a set.
+        var confirm by remember { mutableStateOf(false) }
+        LaunchedEffect(confirm) {
+            if (confirm) {
+                delay(3000)
+                confirm = false
+            }
+        }
+        Pill(
+            if (confirm) "SURE?" else "EJECT", confirm, accent, Modifier.width(72.dp),
+            enabled = s.loaded || s.track != null,
+        ) {
+            val live = if (s.mode == NativeEngine.MODE_INTERNAL) s.playing else deck().signalDb > -50.0
+            if (live && !confirm) confirm = true else {
+                confirm = false
+                vm.unload(index)
+            }
+        }
     }
 }
 
