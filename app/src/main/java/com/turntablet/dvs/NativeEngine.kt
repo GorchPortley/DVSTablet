@@ -29,7 +29,10 @@ object NativeEngine {
     const val ST_ZONES = 14
     const val ST_ZONE_JUMPS = 15
     const val ST_ZONE_LAST = 16
-    const val ST_SIZE = 17
+    const val ST_SLIP = 17
+    /** Where the track would be under a slip event; -1 with none active. */
+    const val ST_SLIP_POS = 18
+    const val ST_SIZE = 19
 
     external fun probe(): Int
 
@@ -111,6 +114,11 @@ object NativeEngine {
     external fun nativeClearCue(deck: Int, index: Int)
     external fun nativeGetCue(deck: Int, index: Int): Double
     external fun nativeJumpToCue(deck: Int, index: Int)
+    /** T-073: slip mode for one deck (ignored in ABS). */
+    external fun nativeSetSlip(deck: Int, on: Boolean)
+    /** T-073: hot cue press-and-hold; with slip on the release returns. */
+    external fun nativeHoldCue(deck: Int, index: Int)
+    external fun nativeReleaseCue(deck: Int, index: Int)
 
     external fun nativeSetLoop(deck: Int, inSeconds: Double, outSeconds: Double)
 

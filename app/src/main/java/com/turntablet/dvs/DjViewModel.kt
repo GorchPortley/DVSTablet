@@ -74,6 +74,10 @@ data class DeckUi(
     val scopeCount: Int = 0,
     /** T-067: needle-drop cue zones are on and the deck is in REL. */
     val cueZones: Boolean = false,
+    /** T-073: slip is on and the deck is not in ABS (hot cue presses are holds). */
+    val slip: Boolean = false,
+    /** T-073: where the track would be under an active slip event; -1 with none. */
+    val slipPosition: Double = -1.0,
 )
 
 data class AudioStatus(
@@ -526,6 +530,8 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
                         scope = scopeBufs[i],
                         scopeCount = n,
                         cueZones = stateBuf[NativeEngine.ST_ZONES] != 0.0,
+                        slip = stateBuf[NativeEngine.ST_SLIP] != 0.0,
+                        slipPosition = stateBuf[NativeEngine.ST_SLIP_POS],
                     ).also { noteZoneJump(i) }
                 }
                 decks = updated
@@ -1680,6 +1686,22 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun jumpToCue(deckIndex: Int, index: Int) = NativeEngine.nativeJumpToCue(deckIndex, index)
+
+    // ---- slip (T-073) ---------------------------------------------------
+
+    /** Per-deck SLIP switch as pressed; the engine ignores it in ABS. */
+    var slipDecks by mutableStateOf(List(NUM_DECKS) { false })
+        private set
+
+    fun toggleSlip(deckIndex: Int) {
+        val on = !slipDecks[deckIndex]
+        slipDecks = slipDecks.toMutableList().also { it[deckIndex] = on }
+        NativeEngine.nativeSetSlip(deckIndex, on)
+    }
+
+    /** With slip on, a hot cue press is held: the release returns the track. */
+    fun holdCue(deckIndex: Int, index: Int) = NativeEngine.nativeHoldCue(deckIndex, index)
+    fun releaseCue(deckIndex: Int, index: Int) = NativeEngine.nativeReleaseCue(deckIndex, index)
 
     fun clearCue(deckIndex: Int, index: Int) {
         NativeEngine.nativeClearCue(deckIndex, index)

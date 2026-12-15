@@ -244,6 +244,20 @@ fun ScrollingWaveform(
             }
         }
 
+        // T-073 ghost playhead: where the track would be under a slip
+        // event. Carried along by the same extrapolation as the waveform.
+        if (deck.slipPosition >= 0) {
+            val gx = timeToX(deck.slipPosition + (pos - deck.position), pos, secondsVisible, w)
+            if (gx >= 0f && gx <= w) {
+                drawLine(
+                    color = accent.copy(alpha = 0.4f),
+                    start = Offset(gx, 0f),
+                    end = Offset(gx, h),
+                    strokeWidth = 2f,
+                )
+            }
+        }
+
         // Playhead.
         drawLine(
             color = accent,

@@ -307,6 +307,23 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeJumpToCue(JNIE
     g_engine.deck(deck).jumpToCue(index);
 }
 
+// T-073 slip mode, per deck.
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetSlip(JNIEnv*, jobject,
+                                                                          jint deck, jboolean on) {
+    g_engine.deck(deck).setSlip(on == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeHoldCue(JNIEnv*, jobject,
+                                                                          jint deck, jint index) {
+    g_engine.deck(deck).holdCue(index);
+}
+
+JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeReleaseCue(JNIEnv*, jobject,
+                                                                             jint deck,
+                                                                             jint index) {
+    g_engine.deck(deck).releaseCue(index);
+}
+
 JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeSetLoop(JNIEnv*, jobject,
                                                                           jint deck, jdouble in,
                                                                           jdouble out) {
@@ -443,7 +460,7 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeGetDeckState(J
     // Keep this count, the array below, and NativeEngine.ST_SIZE in step.
     // Writing past the end here corrupts the stack rather than failing
     // gracefully, which is exactly how it announced itself.
-    constexpr int kStateSize = 17;
+    constexpr int kStateSize = 19;
     if (!outArr || env->GetArrayLength(outArr) < kStateSize) return;
     const tt::DeckState s = g_engine.deck(deck).snapshot();
 
@@ -465,6 +482,8 @@ JNIEXPORT void JNICALL Java_com_turntablet_dvs_NativeEngine_nativeGetDeckState(J
     v[14] = s.cueZones ? 1.0 : 0.0;
     v[15] = static_cast<double>(s.zoneJumps);
     v[16] = static_cast<double>(s.lastZone);
+    v[17] = s.slip ? 1.0 : 0.0;
+    v[18] = s.slipPosition;
 
     env->SetDoubleArrayRegion(outArr, 0, kStateSize, v);
 }
