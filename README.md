@@ -246,6 +246,13 @@ installs over the existing app; `dist/BUILD_INFO.txt` says whether it does.
 It needs network access to `dl.google.com`, `maven.google.com`,
 `services.gradle.org` and Maven Central.
 
+**Publishing a release** (GitHub Actions, `.github/workflows/release.yml`):
+push a tag such as `v0.46.0`, or run *Release APK* from the Actions tab. It
+builds with `tools/cloud-build.sh`, signs with the repository secret
+`TURNTABLET_KEYSTORE_B64`, and attaches `TurnTablet-<version>.apk` to a new
+release. If the secret is missing or holds a different key, the run fails and
+nothing is published.
+
 Tests: `./gradlew :app:testDebugUnitTest` (JVM parser tests); native host
 tests are under `app/src/test/cpp/`.
 

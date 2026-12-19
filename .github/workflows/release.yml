@@ -1,0 +1,88 @@
+# Builds the release APK, signed with the tablet's key, and publishes it as a
+# GitHub release.
+#
+# Run it: push a tag (git tag v0.46.0 && git push origin v0.46.0), or
+# Actions -> Release APK -> Run workflow (choose a tag name).
+#
+# Needs the repository secret TURNTABLET_KEYSTORE_B64: the keystore the app on
+# the tablet is signed with, base64 on one line. Without it, or with the wrong
+# key, tools/cloud-build.sh fails and nothing is published, so a release can
+# never hold an APK the tablet would refuse as an update.
+# Optional secrets: TURNTABLET_KEYSTORE_PASS, TURNTABLET_KEY_ALIAS.
+
+name: Release APK
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create, e.g. v0.46.0"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Build and sign
+        env:
+          TURNTABLET_KEYSTORE_B64: ${{ secrets.TURNTABLET_KEYSTORE_B64 }}
+          TURNTABLET_KEYSTORE_PASS: ${{ secrets.TURNTABLET_KEYSTORE_PASS }}
+          TURNTABLET_KEY_ALIAS: ${{ secrets.TURNTABLET_KEY_ALIAS }}
+        run: |
+          if [ -z "$TURNTABLET_KEYSTORE_B64" ]; then
+            echo "::error::Repository secret TURNTABLET_KEYSTORE_B64 is not set; the APK would not install over the tablet's app."
+            exit 1
+          fi
+          # Empty optional secrets must not override the script's defaults.
+          [ -n "$TURNTABLET_KEYSTORE_PASS" ] || unset TURNTABLET_KEYSTORE_PASS
+          [ -n "$TURNTABLET_KEY_ALIAS" ] || unset TURNTABLET_KEY_ALIAS
+          bash tools/cloud-build.sh
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build/cloud-build.log
+          if-no-files-found: ignore
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          version=$(sed -n 's/^TurnTablet \([^ ]*\) .*/\1/p' dist/BUILD_INFO.txt | head -1)
+          apk="TurnTablet-${version}.apk"
+          cp dist/TurnTablet.apk "$apk"
+          {
+            echo "TurnTablet ${version}, built from \`${GITHUB_SHA::7}\`."
+            echo
+            echo "Signed with the tablet's key: installs over the existing app (\`adb install -r\` or open the APK on the tablet). Never uninstall to update; that wipes the library."
+            echo
+            echo '```'
+            cat dist/BUILD_INFO.txt
+            echo '```'
+          } > notes.md
+          gh release create "$TAG" "$apk" dist/BUILD_INFO.txt \
+            --target "$GITHUB_SHA" \
+            --title "TurnTablet ${version}" \
+            --notes-file notes.md
