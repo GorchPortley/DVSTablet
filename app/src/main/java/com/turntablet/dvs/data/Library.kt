@@ -318,6 +318,9 @@ class Library(context: Context) {
     }
 
     companion object {
+        /** Cursor window for track lists (see query()); native memory, freed with the cursor. */
+        private const val BIG_WINDOW_BYTES = 32L * 1024 * 1024
+
         private const val MEMORY_COUNT_SQL =
             "(SELECT COUNT(*) FROM memory_points m WHERE m.track_id = t.id) AS memory_count"
         private const val HAS_CUES_SQL = "EXISTS (SELECT 1 FROM cues WHERE cues.track_id = t.id)"
@@ -579,6 +582,14 @@ class Library(context: Context) {
     private fun query(sql: String, args: Array<String>): List<TrackEntry> {
         val out = mutableListOf<TrackEntry>()
         db.rawQuery(sql, args).use { c ->
+            // The default 2 MB window holds ~1-2k rows. Every time the cursor
+            // moved past one, SQLite ran the whole statement again (sort and
+            // per-row sub-selects included) to skip to the next window, so a
+            // 12k-track browse ran ~10 times over and took seconds. One window
+            // big enough for the whole result means one run.
+            (c as? android.database.sqlite.SQLiteCursor)?.setWindow(
+                android.database.CursorWindow("library", BIG_WINDOW_BYTES),
+            )
             // Column lookup is a linear name search: do it once, not per row.
             val id = c.getColumnIndexOrThrow("id")
             val uri = c.getColumnIndexOrThrow("uri")

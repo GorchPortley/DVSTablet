@@ -529,6 +529,29 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
      */
     private val browseDispatcher = Dispatchers.IO.limitedParallelism(1)
 
+    /**
+     * Library refresh requests, conflated: however many arrive while a query
+     * runs, exactly one more runs after it. Before this, each call cancelled
+     * the running query and dropped its result, so a burst of calls (start-up
+     * restore, Plex/offline/analysis updates) kept the list on "No tracks yet"
+     * until the calls stopped. Declared above init, which starts the worker.
+     */
+    private val browseRequests = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    private var browseDebounceJob: Job? = null
+    /** Bumped on the main thread per request; the worker clears [libraryLoading] only when it has caught up. */
+    private var browseRequested = 0
+
+    /** True while a library query is queued or running; the empty list then says "Loading". */
+    var libraryLoading by mutableStateOf(true)
+        private set
+
+    init {
+        // Runs every library query, one at a time, for the life of the ViewModel.
+        viewModelScope.launch(browseDispatcher) {
+            for (r in browseRequests) runBrowse()
+        }
+    }
+
     init {
         NativeEngine.nativeInit(44100, NUM_DECKS)
         timecodeFormats = NativeEngine.nativeTimecodeFormats().toList()
@@ -1012,72 +1035,126 @@ class DjViewModel(app: Application) : AndroidViewModel(app) {
     // ---- library --------------------------------------------------------
 
     /**
-     * Only the newest query may publish: each call cancels the one before, so
-     * a slow broad query ("ab") cannot land after a quicker narrow one ("abc").
-     * Always called on the main thread.
+     * Asks for the library list to be re-read. Never cancels a running query:
+     * the worker (started in init) runs one more query after it, reading the
+     * view as it is then, so the last request always lands. [debounceMs] waits
+     * for typing to pause before asking. Call on the main thread.
      */
-    private var browseJob: Job? = null
-
-    // browseDispatcher is declared above the main init block (it calls refreshLibrary()).
-
     fun refreshLibrary(debounceMs: Long = 0) {
+        if (android.os.Looper.myLooper() != android.os.Looper.getMainLooper()) {
+            viewModelScope.launch(Dispatchers.Main) { refreshLibrary(debounceMs) }
+            return
+        }
         saveLibraryState()
-        browseJob?.cancel()
-        browseJob =viewModelScope.launch(browseDispatcher) {
-            if (debounceMs > 0) delay(debounceMs)
-            val f = facet
-            val d = drill
-            val term = searchTerm
-            val src = activeSource?.id
-            val only = if (onTablet) offlineKeys else null
-            if (f != "tracks" && d == null) {
-                // Grouped view: list the artists, labels, playlists...
-                val list = when (f) {
-                    "playlist", "collection" -> {
-                        val kind = if (f == "playlist") Crate.KIND_PLEX_PLAYLIST
-                        else Crate.KIND_PLEX_COLLECTION
-                        val here = if (only != null) library.crateCountsOnTablet(only) else null
-                        library.crates().filter {
-                            it.kind == kind && (src == null || it.sourceId == src) &&
-                                (term.isBlank() || it.name.contains(term.trim(), ignoreCase = true))
-                        }.map { Group(it.name, here?.get(it.id) ?: if (here != null) 0 else it.count, it.id) }
-                            .filter { here == null || it.count > 0 }
-                    }
-                    "history" -> library.historySessions().map { Group(historyLabel(it.id), it.tracks, it.id) }
-                    else -> library.groups(f, term, src, only)
-                }
-                ensureActive()
-                withContext(Dispatchers.Main) { groups = list }
-                return@launch
+        browseRequested++
+        libraryLoading = true
+        browseDebounceJob?.cancel()
+        if (debounceMs > 0) {
+            browseDebounceJob = viewModelScope.launch {
+                delay(debounceMs)
+                browseRequests.trySend(Unit)
             }
-            if (f == "history" && d != null) {
-                val sid = library.historySessions().firstOrNull { historyLabel(it.id) == d }?.id
-                val rows = if (sid == null) emptyList() else library.historyTracks(sid)
-                ensureActive()
-                withContext(Dispatchers.Main) {
-                    tracks = rows.map { it.first }
-                    historyTimes = rows.associate { it.first.id to it.second }
-                }
-                return@launch
-            }
-            val crate = activeCrate
-            val field = if (d != null && f in Library.groupColumns) f else null
-            // A synced playlist was ordered on purpose, so the default sort
-            // inside one is that order rather than by artist.
-            val sort = if (sortBy == "artist" && crate?.kind == Crate.KIND_PLEX_PLAYLIST) "order" else sortBy
-            val list = Keys.filterByTerm(term, keyReference, library.browse(term, sort, src, crate?.id, field, d, only, unsortedView))
-            // The query itself cannot be interrupted; drop its result if a
-            // newer one has replaced it in the meantime.
-            ensureActive()
+        } else {
+            browseRequests.trySend(Unit)
+        }
+    }
+
+    /** What one library query needs, read together on the main thread. */
+    private class BrowseView(
+        val facet: String,
+        val drill: String?,
+        val term: String,
+        val source: Long?,
+        val onTabletKeys: Set<String>?,
+        val crate: Crate?,
+        val sortBy: String,
+        val unsorted: Boolean,
+        val keyRef: CamelotKey?,
+        val request: Int,
+    )
+
+    /** One library query; runs only on the worker in init (browseDispatcher). */
+    private suspend fun runBrowse() {
+        // Read the view on the main thread: these are snapshot state written
+        // there, and init writes them inside the first composition, whose
+        // values another thread cannot see until it is applied.
+        val v = withContext(Dispatchers.Main) {
+            BrowseView(
+                facet, drill, searchTerm, activeSource?.id,
+                if (onTablet) offlineKeys else null,
+                activeCrate, sortBy, unsortedView, keyReference, browseRequested,
+            )
+        }
+        val t0 = android.os.SystemClock.elapsedRealtime()
+        try {
+            val n = browse(v)
+            Log.i(TAG, "library: ${v.facet}${v.drill?.let { "/$it" } ?: ""} -> $n rows in ${android.os.SystemClock.elapsedRealtime() - t0} ms")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // The worker must outlive a failed query, or the list never refreshes again.
+            Log.e(TAG, "library query failed", e)
             withContext(Dispatchers.Main) {
-                tracks = list
-                if (historyTimes.isNotEmpty()) historyTimes = emptyMap()
-                if (selectFirstAfterBrowse) {
-                    selectFirstAfterBrowse = false
-                    if (unsortedView && list.isNotEmpty()) selectTrack(list.first())
-                }
+                scanStatus = "Library query failed: ${e.message ?: e.javaClass.simpleName}"
             }
         }
+        withContext(Dispatchers.Main) {
+            if (browseRequested == v.request && browseDebounceJob?.isActive != true) libraryLoading = false
+        }
+    }
+
+    /** Runs [v]'s query and publishes it; returns the number of rows (or groups). */
+    private suspend fun browse(v: BrowseView): Int {
+        val f = v.facet
+        val d = v.drill
+        val term = v.term
+        val src = v.source
+        val only = v.onTabletKeys
+        if (f != "tracks" && d == null) {
+            // Grouped view: list the artists, labels, playlists...
+            val list = when (f) {
+                "playlist", "collection" -> {
+                    val kind = if (f == "playlist") Crate.KIND_PLEX_PLAYLIST
+                    else Crate.KIND_PLEX_COLLECTION
+                    val here = if (only != null) library.crateCountsOnTablet(only) else null
+                    library.crates().filter {
+                        it.kind == kind && (src == null || it.sourceId == src) &&
+                            (term.isBlank() || it.name.contains(term.trim(), ignoreCase = true))
+                    }.map { Group(it.name, here?.get(it.id) ?: if (here != null) 0 else it.count, it.id) }
+                        .filter { here == null || it.count > 0 }
+                }
+                "history" -> library.historySessions().map { Group(historyLabel(it.id), it.tracks, it.id) }
+                else -> library.groups(f, term, src, only)
+            }
+            withContext(Dispatchers.Main) { groups = list }
+            return list.size
+        }
+        if (f == "history" && d != null) {
+            val sid = library.historySessions().firstOrNull { historyLabel(it.id) == d }?.id
+            val rows = if (sid == null) emptyList() else library.historyTracks(sid)
+            withContext(Dispatchers.Main) {
+                tracks = rows.map { it.first }
+                historyTimes = rows.associate { it.first.id to it.second }
+            }
+            return rows.size
+        }
+        val crate = v.crate
+        val field = if (d != null && f in Library.groupColumns) f else null
+        // A synced playlist was ordered on purpose, so the default sort
+        // inside one is that order rather than by artist.
+        val sort = if (v.sortBy == "artist" && crate?.kind == Crate.KIND_PLEX_PLAYLIST) "order" else v.sortBy
+        val list = Keys.filterByTerm(term, v.keyRef, library.browse(term, sort, src, crate?.id, field, d, only, v.unsorted))
+        // Always published, even if another request came in meanwhile: that
+        // one runs next and replaces it. Dropping it is what left the list empty.
+        withContext(Dispatchers.Main) {
+            tracks = list
+            if (historyTimes.isNotEmpty()) historyTimes = emptyMap()
+            if (selectFirstAfterBrowse) {
+                selectFirstAfterBrowse = false
+                if (unsortedView && list.isNotEmpty()) selectTrack(list.first())
+            }
+        }
+        return list.size
     }
 
     // ---- grouped browsing -------------------------------------------------

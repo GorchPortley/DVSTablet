@@ -3,7 +3,7 @@
 Android DVS host: Serato control vinyl → Native Instruments **Audio 8 DJ** →
 tracks on a Samsung tablet. **No mixer by design**: each deck goes out its own
 stereo pair to Adrian's hardware mixer. GPL-3 (xwax + Linux `snd-usb-caiaq`
-derivation — not negotiable). `README.md` records the design decisions and
+derivation — not negotiable). `docs/DESIGN.md` records the design decisions and
 measurements; read the relevant section before changing behaviour it describes.
 
 ## Work comes from the backlog
@@ -19,7 +19,7 @@ measurements; read the relevant section before changing behaviour it describes.
   not yet measured). The installed app is signed with this PC's debug key
   (reinstalled 2026-11-30), so cloud / `/ship` APKs need an uninstall first.
 - Old tablet: Galaxy Tab A 10.1 **SM-T510, Android 11 / API 30, armeabi-v7a ONLY**
-  (32-bit Exynos 7904), AAudio 48 kHz / 192-frame burst. The README's latency
+  (32-bit Exynos 7904), AAudio 48 kHz / 192-frame burst. docs/DESIGN.md's latency
   and glitch measurements were taken on it; re-measure on the onn before
   relying on them. An APK without armeabi-v7a fails there with "App not installed".
 - Audio 8 DJ needs a powered hub; failure to enumerate is usually power, not

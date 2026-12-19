@@ -62,6 +62,8 @@ import java.io.File
 @Composable
 fun LibraryPane(
     tracks: List<TrackEntry>,
+    /** A library query is queued or running: an empty list means "not yet", not "none". */
+    loading: Boolean = false,
     searchTerm: String,
     sortBy: String,
     selected: TrackEntry?,
@@ -429,6 +431,7 @@ fun LibraryPane(
                     )
                     if (tracks.isEmpty()) {
                         EmptyState(
+                            loading = loading,
                             filtered = drill != null || searchTerm.isNotBlank() || activeCrate != null || unsortedView,
                             onAddFolder = onAddFolder,
                             onPlex = onPlex,
@@ -714,11 +717,16 @@ private fun DrillBar(facet: String, drill: String, onClose: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(filtered: Boolean, onAddFolder: () -> Unit, onPlex: () -> Unit) {
+private fun EmptyState(loading: Boolean, filtered: Boolean, onAddFolder: () -> Unit, onPlex: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (filtered) "Nothing matches here" else "No tracks yet", color = Palette.TextDim, fontSize = 16.sp)
-            if (!filtered) {
+            val msg = when {
+                loading -> "Loading library…"
+                filtered -> "Nothing matches here"
+                else -> "No tracks yet"
+            }
+            Text(msg, color = Palette.TextDim, fontSize = 16.sp)
+            if (!filtered && !loading) {
                 Spacer(Modifier.height(16.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     LibButton("Add music folder", onAddFolder, accent = true)

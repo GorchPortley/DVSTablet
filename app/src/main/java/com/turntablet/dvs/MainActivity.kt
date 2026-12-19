@@ -380,6 +380,7 @@ fun DjScreen(vm: DjViewModel = viewModel()) {
             // ---- library ----
             LibraryPane(
                 tracks = vm.tracks,
+                loading = vm.libraryLoading,
                 searchTerm = vm.searchTerm,
                 sortBy = vm.sortBy,
                 selected = vm.selectedTrack,
